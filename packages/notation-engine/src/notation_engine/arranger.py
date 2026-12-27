@@ -827,6 +827,7 @@ class Arrangement:
     events: list[MusicalEvent]
     chords: list[dict[str, Any]]  # measure, beat, root, quality, bass
     n_notes: int
+    skip: int = 0  # compases del principio que no se imprimen
 
 
 def chord_symbols(chords: Sequence[Chord], grid: BeatGrid, skip: int = 0) -> list[dict[str, Any]]:
@@ -917,7 +918,7 @@ def arrange(
     for event in header:
         event.time_seconds = min(first, max(0.0, event.time_seconds))
     symbols = [c for c in chord_symbols(chords, grid, skip) if c["measure"] >= 1]
-    return Arrangement(header + events, symbols, len(events))
+    return Arrangement(header + events, symbols, len(events), skip)
 
 
 __all__ = [

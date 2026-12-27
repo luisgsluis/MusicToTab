@@ -168,16 +168,21 @@ async def _delete_export_rows(ctx: StageContext, exports: list[Export]) -> None:
 async def _prune_replaced_versions(
     ctx: StageContext, replacements: dict[uuid.UUID, uuid.UUID]
 ) -> None:
-    """Hace efectivo el reemplazo tras publicar correctamente los nuevos artefactos."""
+    """Hace efectivo el reemplazo tras publicar correctamente los nuevos artefactos.
+
+    Queda también la versión inmediatamente anterior, para poder volver a ella.
+    """
     for track_id, current_id in replacements.items():
         old_ids = list(
             await ctx.session.scalars(
-                select(ScoreVersion.id).where(
+                select(ScoreVersion.id)
+                .where(
                     ScoreVersion.track_id == track_id,
                     ScoreVersion.id != current_id,
                 )
+                .order_by(ScoreVersion.revision.desc())
             )
-        )
+        )[1:]
         if not old_ids:
             continue
         old_exports = list(

@@ -287,9 +287,9 @@ async def test_rerun_reuses_artifacts_and_creates_new_version(pipeline_env):
             (await session.scalars(select(AudioAsset).where(AudioAsset.kind == "stem"))).all()
         )
         assert stems_after == stems_before  # no se volvió a separar
-        # volver a transcribir sustituye las pistas: queda una versión de cada una
+        # volver a transcribir sustituye las pistas; la versión anterior se puede recuperar
         all_versions = (await session.scalars(select(ScoreVersion))).all()
-        assert [v.revision for v in all_versions] == [2, 2]
+        assert sorted(v.revision for v in all_versions) == [1, 1, 2, 2]
         assert len((await session.scalars(select(Track))).all()) == 2
 
 

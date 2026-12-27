@@ -8,6 +8,8 @@ from typing import Any
 
 class JobState(StrEnum):
     CREATED = "created"
+    # Paso de un encargo que espera a que acabe el anterior; aún no está en ninguna cola.
+    PENDING = "pending"
     QUEUED = "queued"
     WAITING_FOR_COMPUTE = "waiting_for_compute"
     RUNNING = "running"
@@ -51,10 +53,17 @@ RENOTATION_STAGES: tuple[str, ...] = (
 )
 
 
+# Escribir una versión para piano. Lo hace la API en segundos, no pasa por los workers.
+ARRANGEMENT = "arrangement"
+ARRANGEMENT_STAGES: tuple[str, ...] = ("arrange",)
+
+
 def stages_for_job(kind: str) -> tuple[str, ...]:
     """Etapas visibles y ejecutables para cada funcionalidad de producto."""
     if kind == RENOTATION:
         return RENOTATION_STAGES
+    if kind == ARRANGEMENT:
+        return ARRANGEMENT_STAGES
     return SEPARATION_STAGES if kind in {"separation", "guitar_separation"} else STAGES
 
 

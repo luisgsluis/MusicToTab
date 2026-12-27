@@ -31,6 +31,7 @@ from notation_engine.tablature import (
     positions_to_tablature,
     tablature_metrics,
 )
+from notation_engine.timeline import bar_timeline, stored_grid
 from notation_engine.transpose import MAX_SEMITONES, transpose_events
 
 __all__ = [
@@ -49,12 +50,14 @@ __all__ = [
     "TabConfig",
     "TabResult",
     "arrange",
+    "bar_timeline",
     "build_measures",
     "chord_symbols",
     "detect_chords",
     "estimate_key",
     "fuse_repeated_bass",
     "refine_grid",
+    "stored_grid",
     "transpose_events",
     "transpose_key",
     "confidence_color",

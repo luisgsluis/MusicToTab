@@ -31,6 +31,10 @@ interface Props {
   tracks: PlayerTrackOption[];
   /** Pista que se abre sola: el arreglo recién creado. */
   initialVersionId?: string | null;
+  silenced?: boolean;
+  onPlayAlong?: (track: PlayerTrackOption, semitones: number) => void;
+  onChangeVersion?: (track: PlayerTrackOption) => void;
+  onMakePiano?: () => void;
   onRenameTrack?: (track: PlayerTrackOption) => Promise<void>;
   onAssignInstrument?: (track: PlayerTrackOption, instrument: string) => Promise<void>;
   onDeleteTrack?: (track: PlayerTrackOption) => Promise<void>;
@@ -514,6 +518,10 @@ function initialSelection(tracks: PlayerTrackOption[], opened?: string | null): 
 export default function MidiStudioPlayer({
   tracks,
   initialVersionId = null,
+  silenced = false,
+  onPlayAlong,
+  onChangeVersion,
+  onMakePiano,
   onRenameTrack,
   onAssignInstrument,
   onDeleteTrack,
@@ -894,6 +902,12 @@ export default function MidiStudioPlayer({
     setPlaying(false);
   }
 
+  const pauseRef = useRef(pause);
+  pauseRef.current = pause;
+  useEffect(() => {
+    if (silenced && playbackIntentRef.current) pauseRef.current();
+  }, [silenced]);
+
   function stop() {
     pause();
     offsetRef.current = 0;
@@ -1054,7 +1068,7 @@ export default function MidiStudioPlayer({
     return `, active with the ${hands.has("left") ? "left" : "right"} hand`;
   }
 
-  if (tracks.length === 0) return <div className="studio-empty">There are no MIDI tracks yet.</div>;
+  if (tracks.length === 0) return <div className="studio-empty">There are no scores yet.</div>;
 
   return (
     <div className={`midi-studio ${performanceMode ? "is-performance" : ""}`}>
@@ -1100,7 +1114,7 @@ export default function MidiStudioPlayer({
               className={`midi-rack-track ${focusedTrack?.versionId === track.versionId ? "is-focused" : ""}`}
               onClick={() => setFocusedId(track.versionId)}
             >
-              <div className="midi-rack-identity"><strong>{track.label}</strong><small>rev {track.revision} · {track.nEvents} evt</small></div>
+              <div className="midi-rack-identity"><strong>{track.label}</strong><small>{track.nEvents} notes</small></div>
               <MidiTrackStateControls
                 label={track.label}
                 color={`hsl(${(index * 67 + 174) % 360} 72% 55%)`}
@@ -1144,6 +1158,14 @@ export default function MidiStudioPlayer({
         <section className="midi-visual-stage">
           <header>
             <div><span>{focusedTrack?.label}</span><strong>{VIEW_LABELS[focusedView]}</strong></div>
+            {focusedTrack && (
+              <div className="midi-shortcuts">
+                {onPlayAlong && <button type="button" className="is-main" onClick={() => onPlayAlong(focusedTrack, semitones)}>▶ Play along</button>}
+                {focusedTrack.isArrangement
+                  ? onChangeVersion && <button type="button" onClick={() => onChangeVersion(focusedTrack)}>Change</button>
+                  : onMakePiano && <button type="button" onClick={onMakePiano}>Piano version</button>}
+              </div>
+            )}
             {trackMenuOpen && <button type="button" className="midi-actions-scrim" aria-label="Close MIDI options" onClick={() => setTrackMenuOpen(false)} />}
             <div className={`midi-focused-actions ${trackMenuOpen ? "is-open" : ""}`}>
               <button type="button" className="midi-track-options-button" aria-expanded={trackMenuOpen} onClick={() => setTrackMenuOpen((open) => !open)}>Options</button>
@@ -1216,7 +1238,7 @@ export default function MidiStudioPlayer({
             </div>
           </header>
           {loadingEvents ? (
-            <div className="studio-empty">Loading MIDI events…</div>
+            <div className="studio-empty">Loading the notes…</div>
           ) : focusedView === "piano_roll" ? (
             <div className="studio-vertical-piano">
               <div className="studio-piano-hand-legend" aria-label="Hand colors">
@@ -1315,7 +1337,7 @@ export default function MidiStudioPlayer({
           )}
           <footer>
             <span>{active.length ? active.map((note) => note.drumClass ? DRUMS[note.drumClass]?.label : midiName(transpose(note.pitch, semitones))).join(" · ") : "—"}</span>
-            <small>{loadingAudio ? "Loading sampled instruments…" : `${selectedNotes.length} events in the MIDI mix`}</small>
+            <small>{loadingAudio ? "Loading sampled instruments…" : `${selectedNotes.length} notes in the mix`}</small>
           </footer>
         </section>
       </div>

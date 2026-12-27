@@ -61,12 +61,13 @@ test("reescribe las partituras con otro compás sin transcribir otra vez", async
   test.skip(testInfo.project.name !== "phone-reference", "Flujo funcional único");
   await installMusicToTabMocks(page, { initialJobs: [] });
   await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
-  await page.locator(".workflow-selector").getByText("TRANSCRIBE", { exact: true }).click();
-  await page.getByLabel("TIME SIGNATURE").selectOption("3/4");
+  await page.getByRole("button", { name: "I want to change…" }).click();
+  const dialog = page.getByRole("dialog", { name: "I want to change…" });
+  await dialog.getByText("The time signature", { exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Time signature" }).selectOption("3/4");
 
-  const request = page.waitForRequest((r) => r.url().endsWith("/meter") && r.method() === "POST");
-  await page.getByRole("button", { name: "APPLY TO CURRENT SCORES" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Rewrite scores" }).click();
-  expect((await request).postDataJSON()).toEqual({ meter: "3/4" });
-  await expect(page.getByRole("button", { name: "APPLY TO CURRENT SCORES" })).toBeDisabled();
+  const request = page.waitForRequest((r) => r.url().endsWith("/requests") && r.method() === "POST");
+  await dialog.getByRole("button", { name: /^Change it/ }).click();
+  expect((await request).postDataJSON()).toEqual({ goal: "meter", meter: "3/4" });
+  await expect(dialog).toBeHidden();
 });

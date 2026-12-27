@@ -25,8 +25,10 @@ interface Mp3ExportResponse {
 interface Props {
   tracks: AudioMixerTrack[];
   mixExportUrl?: string;
-  transcriptionSourceId?: string | null;
-  transcriptionDisabled?: boolean;
+  /** Otra cosa está sonando: calla sin perder la posición. */
+  silenced?: boolean;
+  /** Lo que se oye ahora, con su volumen. */
+  onMixChange?: (mix: Map<string, number>) => void;
   onSelectTranscription?: (
     track: AudioMixerTrack,
     backend: TrackTranscriptionBackend,
@@ -99,8 +101,8 @@ function TrackWaveform({
 export default function AudioStemMixer({
   tracks,
   mixExportUrl,
-  transcriptionSourceId = null,
-  transcriptionDisabled = false,
+  silenced = false,
+  onMixChange,
   onSelectTranscription,
   onSplitGuitars,
 }: Props) {
@@ -393,6 +395,14 @@ export default function AudioStemMixer({
     paintSpectrum(false);
     setPlaying(false);
   }, [haltAudioElements, paintSpectrum, stopAnimation]);
+
+  useEffect(() => {
+    if (silenced) pause();
+  }, [pause, silenced]);
+
+  useEffect(() => {
+    onMixChange?.(new Map(effectiveIds.map((id) => [id, volumes[id] ?? 0.86])));
+  }, [effectiveIds, onMixChange, volumes]);
 
   useEffect(() => {
     paintSpectrum(false);
@@ -740,7 +750,6 @@ export default function AudioStemMixer({
                   <button
                     type="button"
                     className="mixer-guitar-split"
-                    disabled={transcriptionDisabled}
                     onClick={() => onSplitGuitars(track)}
                     title="Separate this guitar track into lead and rhythm guitars"
                   >
@@ -752,14 +761,13 @@ export default function AudioStemMixer({
                 {track.kind === "stem" && track.stemName === "piano" && (
                   <label
                     className={`mixer-model-switch ${transcriptionBackendFor(track) === "high_resolution_piano" ? "is-specialized" : ""}`}
-                    title="Choose the model used only when transcribing this Piano track"
+                    title="Choose the model used to get the notes of this Piano track"
                   >
                     <input
                       type="checkbox"
                       role="switch"
                       aria-label="Use specialized piano model"
                       checked={transcriptionBackendFor(track) === "high_resolution_piano"}
-                      disabled={transcriptionDisabled}
                       onChange={() => togglePianoBackend(track)}
                     />
                     <span>
@@ -774,12 +782,11 @@ export default function AudioStemMixer({
               {onSelectTranscription && (
                 <button
                   type="button"
-                  className={`mixer-transcribe ${transcriptionSourceId === track.id ? "is-selected" : ""}`}
-                  disabled={transcriptionDisabled}
+                  className="mixer-transcribe"
                   onClick={() => onSelectTranscription(track, transcriptionBackendFor(track))}
-                  title={`Use ${track.label} as the source for the next transcription`}
+                  title={`Get the notes and the score of ${track.label}`}
                 >
-                  {transcriptionSourceId === track.id ? "MIDI SOURCE" : "TRANSCRIBE"}
+                  GET NOTES
                 </button>
               )}
               {track.mp3ExportUrl && (
@@ -840,7 +847,7 @@ export default function AudioStemMixer({
                   <button type="button" className="mobile-track-scrim" aria-label="Close track options" onClick={() => setOpenTrackMenu(null)} />
                   <section ref={trackSheetRef} className="mobile-track-sheet" role="dialog" aria-modal="true" aria-label={`${track.label} options`}>
                     <header><strong>{track.label}</strong><button type="button" onClick={() => setOpenTrackMenu(null)} aria-label="Close options">×</button></header>
-                    {track.canSplitGuitars && onSplitGuitars && <button type="button" disabled={transcriptionDisabled} onClick={() => { onSplitGuitars(track); setOpenTrackMenu(null); }}>Split into lead and rhythm guitars</button>}
+                    {track.canSplitGuitars && onSplitGuitars && <button type="button" onClick={() => { onSplitGuitars(track); setOpenTrackMenu(null); }}>Split into lead and rhythm guitars</button>}
                     {track.kind === "stem" && track.stemName === "piano" && (
                       <label className="mobile-piano-model-switch">
                         <span><strong>Piano model</strong><small>{transcriptionBackendFor(track) === "high_resolution_piano" ? "Specialized piano AI" : "MuScriptor"}</small></span>
@@ -849,13 +856,12 @@ export default function AudioStemMixer({
                           role="switch"
                           aria-label="Use specialized piano model"
                           checked={transcriptionBackendFor(track) === "high_resolution_piano"}
-                          disabled={transcriptionDisabled}
                           onChange={() => togglePianoBackend(track)}
                         />
                         <i aria-hidden="true"><b /></i>
                       </label>
                     )}
-                    {onSelectTranscription && <button type="button" disabled={transcriptionDisabled} onClick={() => { onSelectTranscription(track, transcriptionBackendFor(track)); setOpenTrackMenu(null); }}>{track.kind === "stem" ? "Transcribe this track now" : transcriptionSourceId === track.id ? "Selected transcription source" : "Use for multi-instrument transcription"}</button>}
+                    {onSelectTranscription && <button type="button" onClick={() => { onSelectTranscription(track, transcriptionBackendFor(track)); setOpenTrackMenu(null); }}>{track.kind === "stem" ? "Get the notes of this track" : "Get the notes of every instrument"}</button>}
                     {track.mp3ExportUrl && <button type="button" disabled={exporting === track.id} onClick={() => exportMp3(track)}>{exporting === track.id ? "Preparing MP3…" : "Download MP3"}</button>}
                   </section>
                 </>

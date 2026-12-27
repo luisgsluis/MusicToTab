@@ -239,6 +239,7 @@ async def delete_project(
     active_jobs: list[ProcessingJob] = []
     queued_states = {
         JobState.CREATED,
+        JobState.PENDING,
         JobState.QUEUED,
         JobState.WAITING_FOR_COMPUTE,
         JobState.RETRYING,

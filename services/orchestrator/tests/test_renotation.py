@@ -179,15 +179,19 @@ async def _change_meter(env, meter: str) -> list[str]:
 
 
 async def _scores(env) -> dict[str, tuple[dict, list[tuple]]]:
-    """Parámetros y eventos de la única versión de cada pista."""
+    """Parámetros y eventos de la versión vigente de cada pista."""
     out = {}
     async with env["sessions"]() as session:
         for track in await session.scalars(select(Track)):
-            (version,) = (
+            versions = (
                 await session.scalars(
-                    select(ScoreVersion).where(ScoreVersion.track_id == track.id)
+                    select(ScoreVersion)
+                    .where(ScoreVersion.track_id == track.id)
+                    .order_by(ScoreVersion.revision.desc())
                 )
             ).all()
+            assert len(versions) <= 2
+            version = versions[0]
             rows = await session.scalars(
                 select(MusicalEventRow).where(MusicalEventRow.score_version_id == version.id)
             )

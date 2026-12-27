@@ -164,6 +164,8 @@ class JobResponse(BaseModel):
     progress: int
     retries: int
     error: str | None
+    label: str = ""
+    plan: dict[str, Any] | None = None
     estimated_stages: list[str]
     stage_results: dict[str, Any]
     compute_boot_id: str | None = None
@@ -253,6 +255,8 @@ class TrackResponse(BaseModel):
     tuning: list[str] | None
     model_ref: str | None
     versions: list[ScoreVersionResponse]
+    # Versión para piano hecha con unas notas que ya se han cambiado.
+    outdated: bool = False
 
 
 class EventEdit(BaseModel):
@@ -295,6 +299,54 @@ class ArrangementRequest(BaseModel):
     tempo: Literal["auto", "keep", "half"] = "auto"
     meter: Meter = "auto"
     name: str | None = Field(default=None, max_length=200)
+
+
+NoteSource = Literal[
+    "mix", "vocals", "piano", "bass", "drums", "guitar", "lead_guitar", "rhythm_guitar", "other"
+]
+
+
+class WantRequest(BaseModel):
+    """Lo que se quiere conseguir. Los pasos que faltan los calcula la API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal: Literal["piano", "notes", "stems", "meter"]
+    # notes: de dónde salen; de la mezcla vienen todos los instrumentos a la vez.
+    source: NoteSource = "mix"
+    backend: Literal["muscriptor", "high_resolution_piano"] = "muscriptor"
+    meter: Meter = "auto"
+    # stems
+    split_guitars: bool = False
+    # piano
+    arrangement: ArrangementRequest | None = None
+    track_id: str | None = Field(default=None, description="Versión para piano que se cambia")
+    use_vocals: bool = Field(default=True, description="Separar la voz para sacar la melodía")
+    piano_source: Literal["mix", "stem"] = "mix"
+    redo: bool = Field(default=False, description="Repetirlo aunque ya esté hecho")
+
+
+class PlanStep(BaseModel):
+    kind: str
+    label: str
+    status: Literal["done", "queued", "todo"]
+    seconds: int | None = None
+    replaces: list[str] = Field(default_factory=list)
+
+
+class PlanResponse(BaseModel):
+    steps: list[PlanStep]
+    # Ya está todo: solo se haría algo con `redo`.
+    complete: bool
+    # Suma de lo que falta, incluida la cola; None si no hay historial con el que calcularla.
+    seconds: int | None
+    # Con otra cosa en marcha, empieza cuando acabe.
+    waits: bool
+
+
+class WantResponse(BaseModel):
+    plan_id: str | None
+    jobs: list[JobResponse]
 
 
 class ExportRequest(BaseModel):

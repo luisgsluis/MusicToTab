@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from "react";
-
 export interface ArrangementOptions {
   left: string;
   right: string;
@@ -19,11 +17,10 @@ export interface Choice {
 }
 
 interface Props {
-  disabled: boolean;
+  options: ArrangementOptions;
+  onChange: (options: ArrangementOptions) => void;
   hasPiano: boolean;
   hasGuitar: boolean;
-  hasVoice: boolean;
-  onCreate: (options: ArrangementOptions) => void;
 }
 
 const LEVELS: Choice[] = [
@@ -99,7 +96,7 @@ const PRESETS: { id: string; label: string; hint: string; options: Partial<Arran
   },
 ];
 
-const DEFAULTS: ArrangementOptions = {
+export const ARRANGEMENT_DEFAULTS: ArrangementOptions = {
   left: "octaves_chords",
   right: "melody_chords",
   chords: "standard",
@@ -114,6 +111,17 @@ export function semitoneLabel(semitones: number): string {
   if (semitones === 0) return "Original key";
   const tones = Math.abs(semitones) / 2;
   return `${semitones > 0 ? "+" : "−"}${tones} ${tones === 1 ? "tone" : "tones"}`;
+}
+
+/** Las opciones en una línea, para no tener que desplegarlas. */
+export function describeArrangement(options: ArrangementOptions): string {
+  const label = (choices: Choice[], value: string) =>
+    choices.find((choice) => choice.value === value)?.label ?? value;
+  return [
+    label(LEVELS, options.level),
+    label(RIGHT, options.right),
+    semitoneLabel(options.semitones),
+  ].join(" · ");
 }
 
 export function Field({
@@ -144,15 +152,12 @@ export function Field({
 }
 
 export default function ArrangementPanel({
-  disabled,
+  options,
+  onChange,
   hasPiano,
   hasGuitar,
-  hasVoice,
-  onCreate,
 }: Props) {
-  const [options, setOptions] = useState<ArrangementOptions>(DEFAULTS);
-  const set = (change: Partial<ArrangementOptions>) =>
-    setOptions((current) => ({ ...current, ...change }));
+  const set = (change: Partial<ArrangementOptions>) => onChange({ ...options, ...change });
 
   const needsMelody = options.right === "melody" || options.right === "melody_chords";
   const usesChords = options.right === "melody_chords" || options.right === "chords";
@@ -162,9 +167,6 @@ export default function ArrangementPanel({
   );
   const available = (choices: Choice[]) =>
     choices.filter((choice) => choice.value !== "original" || hasPiano);
-  const problem = options.melody.startsWith("voice") && !hasVoice
-    ? "Separate the audio tracks first: the melody comes from the vocals."
-    : null;
 
   function changeRight(right: string) {
     const wantsMelody = right === "melody" || right === "melody_chords";
@@ -261,15 +263,6 @@ export default function ArrangementPanel({
         choices={METERS}
         onChange={(meter) => set({ meter })}
       />
-      <button
-        type="button"
-        className="process-button"
-        disabled={disabled || problem !== null}
-        onClick={() => onCreate(options)}
-      >
-        <span>▶</span> CREATE PIANO SCORE
-      </button>
-      {problem && <p className="studio-inline-error">{problem}</p>}
     </div>
   );
 }

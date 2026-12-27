@@ -215,7 +215,7 @@ export default function ProjectsPage() {
         { method: "POST" },
         true,
       );
-      router.push(`/projects/${project.id}`);
+      router.push(`/projects/${project.id}?view=prepare&want=1`);
       return true;
     } catch (err) {
       if (createdProjectId) {

@@ -19,6 +19,7 @@ from notation_engine import (
     quantize_hits,
     quantize_notes,
     refine_grid,
+    stored_grid,
 )
 from notation_engine.tablature import attach_tablature, config_for, string_family
 from sqlalchemy import select
@@ -346,6 +347,7 @@ async def run(ctx: StageContext) -> dict[str, Any]:
                 "model_parameters": raw.get("parameters", {}),
                 "transcription_engine": ctx.params.get("transcription_engine", "separation"),
                 "generation_id": ctx.params.get("generation_id"),
+                "source_stem": ctx.params.get("source_stem_name") or "mix",
                 "separation": {
                     key: ctx.results["separate"].get(key)
                     for key in (
@@ -362,6 +364,7 @@ async def run(ctx: StageContext) -> dict[str, Any]:
                     )
                 },
                 "refined_grid": refined,
+                "grid": stored_grid(grid),
                 "tempo_bpm": grid.tempo_bpm,
                 "numerator": grid.numerator,
                 "denominator": grid.denominator,
@@ -628,6 +631,7 @@ async def _rewrite_track(
         notation=notation,
         sources=sources,
         refined_grid=True,
+        grid=stored_grid(grid),
         tempo_bpm=grid.tempo_bpm,
         numerator=grid.numerator,
         denominator=grid.denominator,

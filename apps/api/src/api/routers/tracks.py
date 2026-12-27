@@ -18,7 +18,7 @@ from mtt_core.models import (
 from mtt_core.queues import stage_queue
 from mtt_core.storage import Storage
 from music_schema import MusicalEvent
-from notation_engine import MAX_SEMITONES
+from notation_engine import MAX_SEMITONES, bar_timeline
 from observability import current_trace_id, get_logger
 from sqlalchemy import delete, func, or_, select, update
 
@@ -26,6 +26,7 @@ from api.deps import CurrentUser, SessionDep, SettingsDep
 from api.exporting import (
     build_midi_export,
     build_musicxml_export,
+    part_spec_for_version,
     row_to_event,
 )
 from api.queue import get_arq_pool
@@ -68,6 +69,16 @@ async def list_tracks(project: OwnedProject, session: SessionDep):
         )
     ).all()
     result: list[TrackResponse] = []
+    # Las notas de batería no entran en una versión para piano.
+    notes_at = await session.scalar(
+        select(func.max(ScoreVersion.created_at))
+        .join(Track, Track.id == ScoreVersion.track_id)
+        .where(
+            Track.project_id == project.id,
+            Track.source_type.like("transcription%"),
+            Track.instrument != "drums",
+        )
+    )
     for t in tracks:
         versions = (
             await session.scalars(
@@ -89,7 +100,8 @@ async def list_tracks(project: OwnedProject, session: SessionDep):
                     revision=v.revision,
                     parent_id=str(v.parent_id) if v.parent_id else None,
                     created_by=v.created_by,
-                    parameters=v.parameters,
+                    # La rejilla de pulsos ocupa mucho y se pide aparte (`/timeline`).
+                    parameters={k: p for k, p in (v.parameters or {}).items() if k != "grid"},
                     job_id=str(v.job_id) if v.job_id else None,
                     created_at=v.created_at,
                     n_events=int(n or 0),
@@ -105,6 +117,12 @@ async def list_tracks(project: OwnedProject, session: SessionDep):
                 tuning=t.tuning,
                 model_ref=t.model_ref,
                 versions=items,
+                outdated=bool(
+                    t.source_type == "arrangement"
+                    and versions
+                    and notes_at is not None
+                    and versions[-1].created_at < notes_at
+                ),
             )
         )
     return result
@@ -307,6 +325,20 @@ async def get_musicxml(
         semitones=semitones,
     )
     return Response(content=xml, media_type="application/vnd.recordare.musicxml+xml")
+
+
+@router.get("/score-versions/{score_version_id}/timeline")
+async def get_timeline(owned: OwnedVersion, session: SessionDep) -> dict[str, Any]:
+    """Cuándo suena en la grabación cada compás impreso, para tocar con la partitura delante."""
+    version, _ = owned
+    params = version.parameters or {}
+    spec = await part_spec_for_version(session, version)
+    # Una nota editada puede cambiar de sitio, pero los pulsos siguen siendo los de la canción.
+    return {
+        "score_version_id": str(version.id),
+        "semitones": int((params.get("arrangement") or {}).get("semitones") or 0),
+        **bar_timeline(spec, params.get("grid"), exact=params.get("source") == "arrangement"),
+    }
 
 
 @router.patch("/score-versions/{score_version_id}/events", response_model=ScoreVersionResponse)

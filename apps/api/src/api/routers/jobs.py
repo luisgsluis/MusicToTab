@@ -5,11 +5,11 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
-from typing import Annotated
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
 from arq.connections import ArqRedis
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from mtt_core.compute_timeline import (
     COMPUTE_BOOT_ID_KEY,
@@ -39,6 +39,7 @@ from observability import current_trace_id, get_logger
 from sqlalchemy import select, update
 
 from api.compute_control import request_compute_for_job
+from api.config import Settings
 from api.deps import CurrentUser, SessionDep, SettingsDep
 from api.muscriptor_probe import probe_muscriptor
 from api.queue import get_arq_pool, purge_queued_stage_messages
@@ -73,6 +74,51 @@ def _initial_compute_state(settings, *, worker_ready: bool) -> tuple[JobState, s
     return JobState.QUEUED, None
 
 
+STEM_LABELS = {"lead_guitar": "lead guitar", "rhythm_guitar": "rhythm guitar"}
+
+
+def job_label(job: ProcessingJob) -> str:
+    """Qué hace el trabajo, dicho para quien lo pidió."""
+    params = job.params or {}
+    request = (params.get("plan") or {}).get("request") or {}
+    if job.kind == "transcription":
+        source = params.get("source_stem_name") or request.get("source") or "mix"
+        if source == "mix":
+            return "Get the notes · full mix"
+        return f"Get the notes · {STEM_LABELS.get(source, source)} track"
+    if job.kind == RENOTATION:
+        notation = params.get("notation") or {}
+        meter = notation.get("meter") or request.get("meter") or "auto"
+        return f"Time signature · {'automatic' if meter == 'auto' else meter}"
+    return {
+        "separation": "Separate the audio tracks",
+        "guitar_separation": "Split the guitars",
+        "arrangement": "Update the piano version"
+        if request.get("track_id")
+        else "Write the piano version",
+        "regeneration": "Redo a passage",
+    }.get(job.kind, job.kind.replace("_", " ").capitalize())
+
+
+def plan_info(job: ProcessingJob) -> dict[str, Any] | None:
+    plan = (job.params or {}).get("plan")
+    if not plan:
+        return None
+    return {
+        "id": plan["id"],
+        "goal": plan["goal"],
+        "step": plan["step"],
+        "total": plan["total"],
+        "held": bool(plan.get("held_by")),
+    }
+
+
+def never_started(job: ProcessingJob) -> bool:
+    """Paso de un encargo que no llegó a salir de la espera: no hay etapa que reanudar."""
+    params = job.params or {}
+    return "plan" in params and "dispatch_generation" not in params
+
+
 def job_response(job: ProcessingJob) -> JobResponse:
     timeline = compute_timeline(job.params)
     return JobResponse(
@@ -86,6 +132,8 @@ def job_response(job: ProcessingJob) -> JobResponse:
         progress=job.progress,
         retries=job.retries,
         error=job.error,
+        label=job_label(job),
+        plan=plan_info(job),
         estimated_stages=list(stages_for_job(job.kind)),
         stage_results=job.stage_results or {},
         compute_boot_id=(job.params or {}).get(COMPUTE_BOOT_ID_KEY),
@@ -358,10 +406,18 @@ async def replace_guitar_instance_outputs(
     return keys
 
 
-async def reject_active_generation(session: SessionDep, project: Project) -> None:
+async def reject_active_generation(
+    session: SessionDep, project: Project, starting: ProcessingJob | None = None
+) -> None:
+    """`starting`: el paso que sale de la espera; los demás que siguen esperando no cuentan."""
     active = await session.scalar(
         select(ProcessingJob).where(
             ProcessingJob.project_id == project.id,
+            *(
+                (ProcessingJob.id != starting.id, ProcessingJob.state != JobState.PENDING)
+                if starting is not None
+                else ()
+            ),
             ProcessingJob.kind.in_(
                 ("separation", "guitar_separation", "transcription", RENOTATION)
             ),
@@ -373,6 +429,127 @@ async def reject_active_generation(session: SessionDep, project: Project) -> Non
             status.HTTP_409_CONFLICT,
             "This project already has an active generation; cancel it or wait",
         )
+
+
+def _store_job(
+    session: SessionDep,
+    project: Project,
+    settings: Settings,
+    job: ProcessingJob | None,
+    *,
+    job_id: uuid.UUID,
+    kind: str,
+    params: dict[str, Any],
+    state: JobState = JobState.QUEUED,
+    detail: str | None = None,
+    idempotency_key: str | None = None,
+) -> ProcessingJob:
+    """Crea el trabajo, o pone en marcha el que esperaba su turno en un encargo."""
+    progress = 1 if state == JobState.WAITING_FOR_COMPUTE else 0
+    stage = stages_for_job(kind)[0]
+    if job is None:
+        job = ProcessingJob(
+            id=job_id,
+            project_id=project.id,
+            kind=kind,
+            state=state,
+            stage=stage,
+            detail=detail,
+            progress=progress,
+            params=params,
+            max_retries=settings.job_max_retries,
+            idempotency_key=f"{project.id}:{idempotency_key}" if idempotency_key else None,
+            trace_id=current_trace_id(),
+        )
+        session.add(job)
+        return job
+    job.params = {**params, "plan": (job.params or {})["plan"]}
+    job.state = state
+    job.stage = stage
+    job.detail = detail
+    job.progress = progress
+    job.error = None
+    # La duración se cuenta desde que empieza, no desde que se pidió.
+    job.created_at = datetime.now(UTC)
+    return job
+
+
+async def start_separation(
+    session: SessionDep,
+    project: Project,
+    settings: Settings,
+    pool: ArqRedis,
+    storage: Storage,
+    body: SeparationRequest,
+    *,
+    job: ProcessingJob | None = None,
+    idempotency_key: str | None = None,
+) -> ProcessingJob:
+    _, fixed_original_id = await get_fixed_original(session, project, body.audio_asset_id)
+    await reject_active_generation(session, project, job)
+    quality_ready = await quality_worker_available(
+        pool,
+        quality_configured=settings.quality_profile_enabled,
+        required_device=_required_quality_device(settings),
+        required_engine="separation",
+    )
+    if not settings.quality_profile_enabled or (
+        not quality_ready and not settings.elastic_compute_enabled
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "quality_unavailable",
+                "message": "No BS-RoFormer quality worker is enabled",
+                "capabilities_url": "/v1/system/capabilities",
+            },
+        )
+    job_id = job.id if job is not None else uuid.uuid4()
+    initial_state, initial_detail = _initial_compute_state(settings, worker_ready=quality_ready)
+    params = {
+        **body.model_dump(mode="json"),
+        "workflow": "separation",
+        "transcription_engine": "separation",
+        "engine_class": "separation",
+        "execution_profile": "quality",
+        "execution_target": "gpu" if settings.elastic_compute_enabled else "cpu",
+        "required_compute": "gpu" if settings.elastic_compute_enabled else "cpu",
+        "generation_id": str(job_id),
+        "dispatch_generation": 0,
+    }
+    if settings.elastic_compute_enabled:
+        params, _ = append_compute_event(
+            params,
+            new_compute_event("job_committed", source="api", engine="separation"),
+        )
+    object_keys, object_prefixes, removed = await replace_output_family(
+        session, project, fixed_original_id, "separation"
+    )
+    job = _store_job(
+        session,
+        project,
+        settings,
+        job,
+        job_id=job_id,
+        kind="separation",
+        params=params,
+        state=initial_state,
+        detail=initial_detail,
+        idempotency_key=idempotency_key,
+    )
+    await session.commit()
+    await session.refresh(job)
+    await delete_replaced_objects(storage, object_keys, object_prefixes)
+    await enqueue_stage(pool, job, STAGES[0])
+    await request_compute_for_job(settings, job)
+    log.info(
+        "separation.created",
+        job_id=str(job.id),
+        project_id=str(project.id),
+        model="bs-roformer",
+        replaced=removed,
+    )
+    return job
 
 
 @router.post(
@@ -400,8 +577,32 @@ async def create_separation(
             await request_compute_for_job(settings, existing)
             return job_response(existing)
 
-    _, fixed_original_id = await get_fixed_original(session, project, body.audio_asset_id)
-    await reject_active_generation(session, project)
+    job = await start_separation(
+        session, project, settings, pool, storage, body, idempotency_key=idempotency_key
+    )
+    return job_response(job)
+
+
+async def start_guitar_separation(
+    session: SessionDep,
+    project: Project,
+    settings: Settings,
+    pool: ArqRedis,
+    storage: Storage,
+    body: GuitarSeparationRequest,
+    *,
+    job: ProcessingJob | None = None,
+    idempotency_key: str | None = None,
+) -> ProcessingJob:
+    source_guitar, _ = await get_transcription_source(
+        session, project, body.audio_asset_id
+    )
+    if source_guitar.kind != "stem" or source_guitar.stem_name != "guitar":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Lead/Rhythm separation can only use the separated Guitar audio track",
+        )
+    await reject_active_generation(session, project, job)
     quality_ready = await quality_worker_available(
         pool,
         quality_configured=settings.quality_profile_enabled,
@@ -415,17 +616,20 @@ async def create_separation(
             status.HTTP_409_CONFLICT,
             detail={
                 "code": "quality_unavailable",
-                "message": "No BS-RoFormer quality worker is enabled",
+                "message": "No Mel-Band RoFormer quality worker is enabled",
                 "capabilities_url": "/v1/system/capabilities",
             },
         )
-    job_id = uuid.uuid4()
+
+    job_id = job.id if job is not None else uuid.uuid4()
     initial_state, initial_detail = _initial_compute_state(settings, worker_ready=quality_ready)
     params = {
         **body.model_dump(mode="json"),
-        "workflow": "separation",
+        "workflow": "guitar_separation",
+        "separation_variant": "lead_rhythm_guitar",
         "transcription_engine": "separation",
         "engine_class": "separation",
+        "separation_profile": "quality",
         "execution_profile": "quality",
         "execution_target": "gpu" if settings.elastic_compute_enabled else "cpu",
         "required_compute": "gpu" if settings.elastic_compute_enabled else "cpu",
@@ -437,36 +641,32 @@ async def create_separation(
             params,
             new_compute_event("job_committed", source="api", engine="separation"),
         )
-    object_keys, object_prefixes, removed = await replace_output_family(
-        session, project, fixed_original_id, "separation"
-    )
-    job = ProcessingJob(
-        id=job_id,
-        project_id=project.id,
-        kind="separation",
-        state=initial_state,
-        stage=STAGES[0],
-        detail=initial_detail,
-        progress=1 if initial_state == JobState.WAITING_FOR_COMPUTE else 0,
+    object_keys = await replace_guitar_instance_outputs(session, source_guitar)
+    job = _store_job(
+        session,
+        project,
+        settings,
+        job,
+        job_id=job_id,
+        kind="guitar_separation",
         params=params,
-        max_retries=settings.job_max_retries,
-        idempotency_key=f"{project.id}:{idempotency_key}" if idempotency_key else None,
-        trace_id=current_trace_id(),
+        state=initial_state,
+        detail=initial_detail,
+        idempotency_key=idempotency_key,
     )
-    session.add(job)
     await session.commit()
     await session.refresh(job)
-    await delete_replaced_objects(storage, object_keys, object_prefixes)
+    await delete_replaced_objects(storage, object_keys, [])
     await enqueue_stage(pool, job, STAGES[0])
     await request_compute_for_job(settings, job)
     log.info(
-        "separation.created",
+        "guitar_separation.created",
         job_id=str(job.id),
         project_id=str(project.id),
-        model="bs-roformer",
-        replaced=removed,
+        source_asset_id=str(source_guitar.id),
+        model="mel-band-roformer-lead-rhythm",
     )
-    return job_response(job)
+    return job
 
 
 @router.post(
@@ -494,112 +694,27 @@ async def create_guitar_separation(
             await request_compute_for_job(settings, existing)
             return job_response(existing)
 
-    source_guitar, _ = await get_transcription_source(
-        session, project, body.audio_asset_id
-    )
-    if source_guitar.kind != "stem" or source_guitar.stem_name != "guitar":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Lead/Rhythm separation can only use the separated Guitar audio track",
-        )
-    await reject_active_generation(session, project)
-    quality_ready = await quality_worker_available(
-        pool,
-        quality_configured=settings.quality_profile_enabled,
-        required_device=_required_quality_device(settings),
-        required_engine="separation",
-    )
-    if not settings.quality_profile_enabled or (
-        not quality_ready and not settings.elastic_compute_enabled
-    ):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail={
-                "code": "quality_unavailable",
-                "message": "No Mel-Band RoFormer quality worker is enabled",
-                "capabilities_url": "/v1/system/capabilities",
-            },
-        )
-
-    job_id = uuid.uuid4()
-    initial_state, initial_detail = _initial_compute_state(settings, worker_ready=quality_ready)
-    params = {
-        **body.model_dump(mode="json"),
-        "workflow": "guitar_separation",
-        "separation_variant": "lead_rhythm_guitar",
-        "transcription_engine": "separation",
-        "engine_class": "separation",
-        "separation_profile": "quality",
-        "execution_profile": "quality",
-        "execution_target": "gpu" if settings.elastic_compute_enabled else "cpu",
-        "required_compute": "gpu" if settings.elastic_compute_enabled else "cpu",
-        "generation_id": str(job_id),
-        "dispatch_generation": 0,
-    }
-    if settings.elastic_compute_enabled:
-        params, _ = append_compute_event(
-            params,
-            new_compute_event("job_committed", source="api", engine="separation"),
-        )
-    object_keys = await replace_guitar_instance_outputs(session, source_guitar)
-    job = ProcessingJob(
-        id=job_id,
-        project_id=project.id,
-        kind="guitar_separation",
-        state=initial_state,
-        stage=STAGES[0],
-        detail=initial_detail,
-        progress=1 if initial_state == JobState.WAITING_FOR_COMPUTE else 0,
-        params=params,
-        max_retries=settings.job_max_retries,
-        idempotency_key=f"{project.id}:{idempotency_key}" if idempotency_key else None,
-        trace_id=current_trace_id(),
-    )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    await delete_replaced_objects(storage, object_keys, [])
-    await enqueue_stage(pool, job, STAGES[0])
-    await request_compute_for_job(settings, job)
-    log.info(
-        "guitar_separation.created",
-        job_id=str(job.id),
-        project_id=str(project.id),
-        source_asset_id=str(source_guitar.id),
-        model="mel-band-roformer-lead-rhythm",
+    job = await start_guitar_separation(
+        session, project, settings, pool, storage, body, idempotency_key=idempotency_key
     )
     return job_response(job)
 
 
-@router.post(
-    "/projects/{project_id}/transcriptions",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=JobResponse,
-)
-async def create_transcription(
-    body: TranscriptionRequest,
-    project: OwnedProject,
+async def start_transcription(
     session: SessionDep,
-    settings: SettingsDep,
-    pool: ArqPoolDep,
-    storage: StorageDep,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-):
-    """Crea el trabajo (§9.2). Con la misma Idempotency-Key devuelve el trabajo existente."""
-    if idempotency_key:
-        existing = await session.scalar(
-            select(ProcessingJob).where(
-                ProcessingJob.idempotency_key == f"{project.id}:{idempotency_key}"
-            )
-        )
-        if existing is not None:
-            await request_compute_for_job(settings, existing)
-            return job_response(existing)
-
+    project: Project,
+    settings: Settings,
+    pool: ArqRedis,
+    storage: Storage,
+    body: TranscriptionRequest,
+    *,
+    job: ProcessingJob | None = None,
+    idempotency_key: str | None = None,
+) -> ProcessingJob:
     source_asset, fixed_original_id = await get_transcription_source(
         session, project, body.audio_asset_id
     )
-    await reject_active_generation(session, project)
+    await reject_active_generation(session, project, job)
 
     params = body.model_dump(mode="json")
     compute_ready = True
@@ -660,7 +775,7 @@ async def create_transcription(
             ),
         )
     params["transcription_backend"] = body.transcription_backend
-    job_id = uuid.uuid4()
+    job_id = job.id if job is not None else uuid.uuid4()
     initial_state, initial_detail = _initial_compute_state(settings, worker_ready=compute_ready)
     params["generation_id"] = str(job_id)
     params["dispatch_generation"] = 0
@@ -672,20 +787,18 @@ async def create_transcription(
     object_keys, object_prefixes, removed = await replace_output_family(
         session, project, fixed_original_id, "transcription"
     )
-    job = ProcessingJob(
-        id=job_id,
-        project_id=project.id,
+    job = _store_job(
+        session,
+        project,
+        settings,
+        job,
+        job_id=job_id,
         kind="transcription",
-        state=initial_state,
-        stage=STAGES[0],
-        detail=initial_detail,
-        progress=1 if initial_state == JobState.WAITING_FOR_COMPUTE else 0,
         params=params,
-        max_retries=settings.job_max_retries,
-        idempotency_key=f"{project.id}:{idempotency_key}" if idempotency_key else None,
-        trace_id=current_trace_id(),
+        state=initial_state,
+        detail=initial_detail,
+        idempotency_key=idempotency_key,
     )
-    session.add(job)
     await session.commit()
     await session.refresh(job)
     await delete_replaced_objects(storage, object_keys, object_prefixes)
@@ -702,23 +815,50 @@ async def create_transcription(
         replaced=removed,
         allow_fallback=body.allow_fallback,
     )
-    return job_response(job)
+    return job
 
 
 @router.post(
-    "/projects/{project_id}/meter",
+    "/projects/{project_id}/transcriptions",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=JobResponse,
 )
-async def change_meter(
-    body: MeterRequest,
+async def create_transcription(
+    body: TranscriptionRequest,
     project: OwnedProject,
     session: SessionDep,
     settings: SettingsDep,
     pool: ArqPoolDep,
+    storage: StorageDep,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ):
-    """Reescribe las transcripciones con otro compás desde las notas guardadas, sin modelos."""
-    await reject_active_generation(session, project)
+    """Crea el trabajo (§9.2). Con la misma Idempotency-Key devuelve el trabajo existente."""
+    if idempotency_key:
+        existing = await session.scalar(
+            select(ProcessingJob).where(
+                ProcessingJob.idempotency_key == f"{project.id}:{idempotency_key}"
+            )
+        )
+        if existing is not None:
+            await request_compute_for_job(settings, existing)
+            return job_response(existing)
+
+    job = await start_transcription(
+        session, project, settings, pool, storage, body, idempotency_key=idempotency_key
+    )
+    return job_response(job)
+
+
+async def start_renotation(
+    session: SessionDep,
+    project: Project,
+    settings: Settings,
+    pool: ArqRedis,
+    body: MeterRequest,
+    *,
+    job: ProcessingJob | None = None,
+) -> ProcessingJob:
+    await reject_active_generation(session, project, job)
     transcribed = await session.scalar(
         select(ScoreVersion.id)
         .join(Track, Track.id == ScoreVersion.track_id)
@@ -737,12 +877,13 @@ async def change_meter(
     )
     initial_state, initial_detail = _initial_compute_state(settings, worker_ready=ready)
     target = "gpu" if elastic else "cpu"
-    job = ProcessingJob(
-        project_id=project.id,
+    job = _store_job(
+        session,
+        project,
+        settings,
+        job,
+        job_id=job.id if job is not None else uuid.uuid4(),
         kind=RENOTATION,
-        state=initial_state,
-        stage=RENOTATION_STAGES[0],
-        detail=initial_detail,
         params={
             "notation": {"meter": body.meter},
             "execution_profile": "quality" if elastic else "fast",
@@ -751,16 +892,60 @@ async def change_meter(
             "engine_class": "muscriptor",
             "dispatch_generation": 0,
         },
-        max_retries=settings.job_max_retries,
-        trace_id=current_trace_id(),
+        state=initial_state,
+        detail=initial_detail,
     )
-    session.add(job)
     await session.commit()
     await session.refresh(job)
     await enqueue_stage(pool, job, RENOTATION_STAGES[0])
     await request_compute_for_job(settings, job)
     log.info("job.created", job_id=str(job.id), project_id=str(project.id), meter=body.meter)
-    return job_response(job)
+    return job
+
+
+@router.post(
+    "/projects/{project_id}/meter",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobResponse,
+)
+async def change_meter(
+    body: MeterRequest,
+    project: OwnedProject,
+    session: SessionDep,
+    settings: SettingsDep,
+    pool: ArqPoolDep,
+):
+    """Reescribe las transcripciones con otro compás desde las notas guardadas, sin modelos."""
+    return job_response(await start_renotation(session, project, settings, pool, body))
+
+
+def wake_plans(app: FastAPI) -> None:
+    """Despierta al que reparte los encargos, sin esperar a su siguiente vuelta."""
+    event = getattr(app.state, "plan_wakeup", None)
+    if event is not None:
+        event.set()
+
+
+async def release_held(session: SessionDep, job: ProcessingJob) -> None:
+    """Devuelve a la espera los pasos que se pararon porque este falló o se canceló."""
+    stopped = await session.scalars(
+        select(ProcessingJob).where(
+            ProcessingJob.project_id == job.project_id, ProcessingJob.state == JobState.CANCELLED
+        )
+    )
+    held: dict[str, list[ProcessingJob]] = {}
+    for other in stopped:
+        by = ((other.params or {}).get("plan") or {}).get("held_by")
+        if by:
+            held.setdefault(by, []).append(other)
+    queue = [str(job.id)]
+    while queue:
+        for other in held.pop(queue.pop(), []):
+            plan = {k: v for k, v in other.params["plan"].items() if k != "held_by"}
+            other.params = {**other.params, "plan": plan}
+            other.state = JobState.PENDING
+            other.detail = None
+            queue.append(str(other.id))
 
 
 async def get_owned_job(job_id: str, user: CurrentUser, session: SessionDep) -> ProcessingJob:
@@ -805,6 +990,7 @@ async def cancel_job(job: OwnedJob, session: SessionDep, pool: ArqPoolDep):
         raise HTTPException(status.HTTP_409_CONFLICT, f"The job is already in state {job.state}")
     queued = job.state in (
         JobState.CREATED,
+        JobState.PENDING,
         JobState.QUEUED,
         JobState.WAITING_FOR_COMPUTE,
         JobState.RETRYING,
@@ -847,6 +1033,7 @@ async def delete_job(job: OwnedJob, session: SessionDep):
 @router.post("/jobs/{job_id}/resume", response_model=JobResponse)
 async def resume_job(
     job: OwnedJob,
+    request: Request,
     session: SessionDep,
     settings: SettingsDep,
     pool: ArqPoolDep,
@@ -856,6 +1043,19 @@ async def resume_job(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Solo se pueden reanudar trabajos fallidos o cancelados"
         )
+    if never_started(job):
+        job.state = JobState.PENDING
+        job.detail = None
+        job.error = None
+        job.cancel_requested = False
+        await release_held(session, job)
+        await session.commit()
+        await session.refresh(job)
+        wake_plans(request.app)
+        return job_response(job)
+    project = await session.get(Project, job.project_id)
+    assert project is not None
+    await reject_active_generation(session, project, job)
     done = set(job.stage_results or {})
     stage = next((s for s in stages_for_job(job.kind) if s not in done), None)
     if stage is None:
@@ -880,6 +1080,7 @@ async def resume_job(
         **(job.params or {}),
         "dispatch_generation": int((job.params or {}).get("dispatch_generation", 0)) + 1,
     }
+    await release_held(session, job)
     await session.commit()
     await session.refresh(job)
     await enqueue_stage(pool, job, stage)

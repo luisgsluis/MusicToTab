@@ -9,7 +9,14 @@ from typing import Annotated, Any
 
 import soundfile as sf
 from fastapi import APIRouter, Depends, HTTPException, status
-from mtt_core.models import AudioAsset, ScoreVersion, Track
+from mtt_core.models import (
+    AudioAsset,
+    Export,
+    MusicalEventRow,
+    Project,
+    ScoreVersion,
+    Track,
+)
 from mtt_core.storage import Storage
 from music_schema import EventType
 from notation_engine import (
@@ -22,11 +29,12 @@ from notation_engine import (
     estimate_key,
     fuse_repeated_bass,
     refine_grid,
+    stored_grid,
     transpose_events,
     transpose_key,
 )
 from observability import get_logger
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from api.deps import SessionDep
 from api.exporting import load_version_events, transpose_symbols
@@ -159,15 +167,51 @@ async def _vocal_melody(
     return melody
 
 
-@router.post(
-    "/projects/{project_id}/arrangements",
-    status_code=status.HTTP_201_CREATED,
-    response_model=TrackResponse,
-)
-async def create_arrangement(
-    body: ArrangementRequest, project: OwnedProject, session: SessionDep, storage: StorageDep
-):
-    """Crea una pista de piano nueva con las opciones pedidas. No toca ninguna de las existentes."""
+def notes_meter(versions: list[ScoreVersion]) -> str:
+    """Compás elegido a mano para las transcripciones, o `auto`."""
+    for version in versions:
+        meter = ((version.parameters or {}).get("notation") or {}).get("meter")
+        if meter and meter != "auto":
+            return str(meter)
+    return "auto"
+
+
+async def drop_old_versions(session: SessionDep, storage: Storage, track_id: uuid.UUID) -> None:
+    """Deja la versión vigente y la anterior, que es la que se puede recuperar."""
+    versions = (
+        await session.scalars(
+            select(ScoreVersion.id)
+            .where(ScoreVersion.track_id == track_id)
+            .order_by(ScoreVersion.revision.desc())
+        )
+    ).all()
+    old = list(versions[2:])
+    if not old:
+        return
+    for export in await session.scalars(select(Export).where(Export.score_version_id.in_(old))):
+        try:
+            await storage.delete_object(export.uri)
+        except Exception as exc:  # noqa: BLE001 — un fichero obsoleto no bloquea el cambio
+            log.warning("arrangement.export_delete_failed", uri=export.uri, error=str(exc))
+        await session.delete(export)
+    await session.execute(
+        update(ScoreVersion).where(ScoreVersion.parent_id.in_(old)).values(parent_id=None)
+    )
+    await session.execute(delete(MusicalEventRow).where(MusicalEventRow.score_version_id.in_(old)))
+    await session.execute(delete(ScoreVersion).where(ScoreVersion.id.in_(old)))
+
+
+async def write_arrangement(
+    session: SessionDep,
+    storage: Storage,
+    project: Project,
+    body: ArrangementRequest,
+    track: Track | None = None,
+) -> tuple[Track, ScoreVersion, int]:
+    """Escribe una versión para piano sin confirmar la transacción.
+
+    Sin `track` crea una pista nueva; con ella la cambia, y la versión de antes se puede recuperar.
+    """
     try:
         options = ArrangeOptions(body.left, body.right, body.chords, body.melody, body.level)
     except ArrangementError as exc:
@@ -196,9 +240,11 @@ async def create_arrangement(
     )
 
     trusted = str(rhythm.get("model_name", "")).startswith("beat_this")
+    # Si se corrigió el compás de las transcripciones, la versión para piano lo sigue.
+    meter = notes_meter(versions) if body.meter == "auto" else body.meter
 
     def prepare() -> tuple[BeatGrid, list, tuple[str, str] | None]:
-        grid = refine_grid(detected, harmony, snares, body.tempo, body.meter, trusted)
+        grid = refine_grid(detected, harmony, snares, body.tempo, meter, trusted)
         sources.piano = fuse_repeated_bass(sources.piano, grid)
         key = estimate_key(sources.harmony())
         chords = detect_chords(sources.harmony(), grid, key)
@@ -208,16 +254,31 @@ async def create_arrangement(
     if options.melody in ("voice", "voice_guitar"):
         sources.voice = (await _vocal_melody(session, storage, project.id, key)) or sources.voice
 
-    track = Track(
-        project_id=project.id,
-        source_instrument="piano",
-        instrument="piano",
-        display_name=(body.name or "").strip() or _default_name(body),
-        source_type="arrangement",
-        model_ref="piano-arranger",
-    )
-    session.add(track)
-    await session.flush()
+    name = (body.name or "").strip()
+    latest: ScoreVersion | None = None
+    if track is None:
+        track = Track(
+            project_id=project.id,
+            source_instrument="piano",
+            instrument="piano",
+            display_name=name or _default_name(body),
+            source_type="arrangement",
+            model_ref="piano-arranger",
+        )
+        session.add(track)
+        await session.flush()
+    else:
+        latest = await session.scalar(
+            select(ScoreVersion)
+            .where(ScoreVersion.track_id == track.id)
+            .order_by(ScoreVersion.revision.desc())
+        )
+        before = ((latest.parameters if latest else None) or {}).get("arrangement")
+        # El nombre puesto a mano se respeta; el automático describe las opciones y las sigue.
+        if name:
+            track.display_name = name
+        elif before and track.display_name == _default_name(ArrangementRequest(**before)):
+            track.display_name = _default_name(body)
     try:
         result = await asyncio.to_thread(
             arrange, sources, options, grid, str(track.id), key, chords
@@ -228,7 +289,8 @@ async def create_arrangement(
     written = transpose_key(key, body.semitones)
     version = ScoreVersion(
         track_id=track.id,
-        revision=1,
+        parent_id=latest.id if latest else None,
+        revision=latest.revision + 1 if latest else 1,
         created_by="system",
         parameters={
             "source": "arrangement",
@@ -238,14 +300,30 @@ async def create_arrangement(
             "denominator": grid.denominator,
             "key": {"tonic": written[0], "mode": written[1]} if written else {},
             "chords": transpose_symbols(result.chords, body.semitones),
+            "grid": stored_grid(grid, result.skip),
         },
     )
     session.add(version)
     await session.flush()
     session.add_all(event_row(event, version.id, track.id) for event in events)
+    await session.flush()
+    await drop_old_versions(session, storage, track.id)
+    return track, version, result.n_notes
+
+
+@router.post(
+    "/projects/{project_id}/arrangements",
+    status_code=status.HTTP_201_CREATED,
+    response_model=TrackResponse,
+)
+async def create_arrangement(
+    body: ArrangementRequest, project: OwnedProject, session: SessionDep, storage: StorageDep
+):
+    """Crea una pista de piano nueva con las opciones pedidas. No toca ninguna de las existentes."""
+    track, version, n_notes = await write_arrangement(session, storage, project, body)
     await session.commit()
     await session.refresh(track)
-    log.info("arrangement.created", track=str(track.id), notes=result.n_notes, **body.model_dump())
+    log.info("arrangement.created", track=str(track.id), notes=n_notes, **body.model_dump())
     return TrackResponse(
         id=str(track.id),
         source_instrument=track.source_instrument,
@@ -263,7 +341,7 @@ async def create_arrangement(
                 parameters=version.parameters,
                 job_id=None,
                 created_at=version.created_at,
-                n_events=result.n_notes,
+                n_events=n_notes,
             )
         ],
     )

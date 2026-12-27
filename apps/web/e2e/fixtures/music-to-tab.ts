@@ -76,6 +76,8 @@ export const tracks = instruments.map((instrument, index) => ({
 interface FixtureJob {
   job_id: string;
   kind: string;
+  label?: string;
+  plan?: { id: string; step: number; total: number; held: boolean } | null;
   state: string;
   cancel_requested: boolean;
   stage: string | null;
@@ -194,6 +196,57 @@ function scoreEvents(versionId: string) {
       hand: instruments[trackIndex] === "acoustic_piano" ? (index < 2 ? "left" : "right") : null,
     })),
   };
+}
+
+const todo = (kind: string, label: string, seconds: number) => ({
+  kind,
+  label,
+  seconds,
+  status: "todo",
+  replaces: [] as string[],
+});
+
+function plan(...steps: ReturnType<typeof todo>[]) {
+  const seconds = steps.reduce((total, step) => total + step.seconds, 0);
+  return { steps, complete: false, seconds, waits: false };
+}
+
+const plans: Record<string, ReturnType<typeof plan>> = {
+  piano: plan(
+    { ...todo("separation", "Separate the audio tracks", 0), status: "done" },
+    todo("transcription", "Get the notes · full mix", 540),
+    todo("arrangement", "Write the piano version", 5),
+  ),
+  notes: plan(todo("transcription", "Get the notes", 540)),
+  stems: plan(todo("guitar_separation", "Split the guitars", 300)),
+  meter: plan(todo("renotation", "Time signature · 3/4", 5)),
+};
+
+export const SCORE_BARS = 24;
+
+/** Compases de un segundo: la lectura avanza deprisa. */
+const timeline = {
+  numerator: 4,
+  denominator: 4,
+  pickup: 0,
+  semitones: 0,
+  bars: Array.from({ length: SCORE_BARS }, (_, index) => ({
+    number: index + 1,
+    points: [0, 1, 2, 3, 4].map((beat) => [beat, index + 0.5 + beat / 4]),
+  })),
+};
+
+function scoreXml() {
+  const notes = ["C", "E", "G", "E"]
+    .map((step) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`)
+    .join("");
+  const attributes =
+    "<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
+  const measures = Array.from(
+    { length: SCORE_BARS },
+    (_, index) => `<measure number="${index + 1}">${index === 0 ? attributes : ""}${notes}</measure>`,
+  ).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`;
 }
 
 async function fulfillJson(route: Route, value: unknown, status = 200) {
@@ -317,20 +370,28 @@ export async function installMusicToTabMocks(
       await fulfillJson(route, currentTracks);
       return;
     }
-    if (method === "POST" && path === `/v1/projects/${PROJECT_ID}/meter`) {
-      const job = {
+    if (method === "POST" && /^\/v1\/projects\/[^/]+\/plan$/.test(path)) {
+      const body = request.postDataJSON() as { goal: string };
+      await fulfillJson(route, plans[body.goal]);
+      return;
+    }
+    if (method === "POST" && path === `/v1/projects/${PROJECT_ID}/requests`) {
+      const body = request.postDataJSON() as { goal: string };
+      const steps = plans[body.goal].steps.filter((step) => step.status === "todo");
+      const created = steps.map((step, index) => ({
         ...jobs[0],
-        job_id: "job-meter-0004",
-        kind: "renotation",
-        state: "queued",
-        stage: "postprocess",
-        detail: "Generating the score…",
+        job_id: `job-request-${index + 1}`,
+        kind: step.kind,
+        label: step.label,
+        plan: { id: "plan-0001", step: index + 1, total: steps.length, held: false },
+        state: index === 0 ? "queued" : "pending",
+        stage: null,
+        detail: null,
         progress: 0,
         compute_phase: null,
-        estimated_stages: ["postprocess", "publish"],
-      };
-      currentJobs = [job, ...currentJobs];
-      await fulfillJson(route, job, 202);
+      }));
+      currentJobs = [...created, ...currentJobs];
+      await fulfillJson(route, { plan_id: "plan-0001", jobs: created }, 202);
       return;
     }
     const trackUpdateMatch = path.match(/^\/v1\/tracks\/(track-\d+)$/);
@@ -355,6 +416,12 @@ export async function installMusicToTabMocks(
     const scoreMatch = path.match(/^\/v1\/score-versions\/(version-\d+)\/events$/);
     if (method === "GET" && scoreMatch) {
       await fulfillJson(route, scoreEvents(scoreMatch[1]));
+      return;
+    }
+    const readingMatch = path.match(/^\/v1\/score-versions\/version-\d+\/(timeline|musicxml)$/);
+    if (method === "GET" && readingMatch) {
+      if (readingMatch[1] === "timeline") await fulfillJson(route, timeline);
+      else await route.fulfill({ status: 200, contentType: "application/xml", body: scoreXml() });
       return;
     }
     const jobActionMatch = path.match(/^\/v1\/jobs\/([^/]+)\/(cancel|resume)$/);

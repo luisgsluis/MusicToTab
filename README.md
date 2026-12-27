@@ -122,9 +122,21 @@ La UI sólo habilita este motor si su `/health` responde. La primera ejecución 
 autorizados y los cachea fuera del proyecto. El modelo procesa una transcripción a la vez y puede
 ser sensiblemente más lento que tiempo real en CPU.
 
+### Pedir resultados
+
+En el proyecto, «Now I want…» pide un resultado (una versión para piano, la partitura de un instrumento o las pistas separadas)
+y la API hace solo los pasos que falten; antes de empezar dice cuáles son y cuánto tardan. «I want to change…» cambia algo ya
+hecho, avisando de lo que sustituye. Se puede pedir con otra cosa en marcha: se pone a la cola. De cada partitura se guarda
+también la versión anterior.
+
+### Tocar con la partitura
+
+«Play along» enseña la línea que toca y la siguiente, con una barra que avanza con la grabación, y suenan las pistas elegidas.
+Empieza marcando un compás entero. Usa el mismo grabado que el PDF, así que los compases están en las mismas líneas.
+
 ### Versiones para piano
 
-Con la canción transcrita, «Create a piano score» genera pistas nuevas para tocarla con un solo piano: se eligen la mano
+Con la canción transcrita, «Now I want… › Play it on the piano» genera pistas nuevas para tocarla con un solo piano: se eligen la mano
 derecha, la izquierda, la forma de los acordes, el nivel de dificultad, el tono y el tempo. Los acordes se detectan y van
 cifrados sobre la partitura. El tono también se puede cambiar por separado en el MP3 y en el MIDI y PDF.
 
@@ -136,7 +148,7 @@ Los pulsos y el compás (4/4, 3/4, 6/8, 5/4 o 7/4) se detectan con [beat_this](h
 va en el grupo de dependencias `quality`; los pesos se buscan en `MTT_BEAT_THIS_CHECKPOINT` y `Dockerfile.quality` ya los
 trae. Sin ellos los pulsos salen de `librosa` y siempre es 4/4. También se puede elegir a mano al transcribir y al crear
 una versión para piano. Es uno para toda la canción y, ante la duda, 4/4.
-El compás de lo ya transcrito se puede cambiar con «Apply to current scores»: reescribe las pistas desde las notas
+El compás de lo ya transcrito se puede cambiar con «I want to change… › The time signature»: reescribe las pistas desde las notas
 guardadas, en segundos y sin volver a pasar los modelos.
 
 ### Imagen de MuScriptor para CPU (opcional)
