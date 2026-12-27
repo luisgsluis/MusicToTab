@@ -965,8 +965,7 @@ export default function ProjectPage() {
         <span><i className="online" /> SYSTEM ONLINE</span>
         <span>{latestAudioStems.size} AUDIO STEMS · BS-ROFORMER</span>
         <span>{playerTracks.length} MIDI TRACKS · {currentMidiEngine === "muscriptor" ? "MUSCRIPTOR" : "—"}</span>
-        <span className="push">AUTH BYPASS · TEST MODE</span>
-        <span>v0.3 / {gpuRuntime ? "CUDA" : "CPU"}</span>
+        <span className="push">v0.3 / {gpuRuntime ? "CUDA" : "CPU"}</span>
       </footer>
       {dialog}
     </ProjectStudioShell>
