@@ -727,15 +727,28 @@ async def change_meter(
     )
     if transcribed is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Transcribe the song first")
+    # No usa modelos, pero con cómputo elástico el único worker es el de la GPU.
+    elastic = settings.elastic_compute_enabled
+    ready = not elastic or await quality_worker_available(
+        pool,
+        quality_configured=settings.quality_profile_enabled,
+        required_device=_required_quality_device(settings),
+        required_engine="muscriptor",
+    )
+    initial_state, initial_detail = _initial_compute_state(settings, worker_ready=ready)
+    target = "gpu" if elastic else "cpu"
     job = ProcessingJob(
         project_id=project.id,
         kind=RENOTATION,
-        state=JobState.QUEUED,
+        state=initial_state,
         stage=RENOTATION_STAGES[0],
+        detail=initial_detail,
         params={
             "notation": {"meter": body.meter},
-            "execution_profile": "fast",
-            "execution_target": "cpu",
+            "execution_profile": "quality" if elastic else "fast",
+            "execution_target": target,
+            "required_compute": target,
+            "engine_class": "muscriptor",
             "dispatch_generation": 0,
         },
         max_retries=settings.job_max_retries,
@@ -745,6 +758,7 @@ async def change_meter(
     await session.commit()
     await session.refresh(job)
     await enqueue_stage(pool, job, RENOTATION_STAGES[0])
+    await request_compute_for_job(settings, job)
     log.info("job.created", job_id=str(job.id), project_id=str(project.id), meter=body.meter)
     return job_response(job)
 

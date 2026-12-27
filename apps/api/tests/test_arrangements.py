@@ -12,6 +12,7 @@ from httpx import AsyncClient
 from mtt_core.db import create_sessionmaker
 from mtt_core.models import AudioAsset, MusicalEventRow, ProcessingJob, Project, ScoreVersion, Track
 from sqlalchemy import select
+from test_projects_and_jobs import _enable_elastic_muscriptor
 
 BEAT = 0.75
 # Do, La menor, Fa, Sol: un compás cada uno, cuatro vueltas
@@ -246,6 +247,21 @@ async def test_meter_change_creates_a_short_job(
     assert fake_pool.jobs[-1][0][2] == "postprocess"
     again = await client.post(url, headers=auth_headers, json={"meter": "4/4"})
     assert again.status_code == 409
+
+
+async def test_meter_change_goes_to_the_gpu_worker_with_elastic_compute(
+    client: AsyncClient, auth_headers, song, test_settings
+):
+    """Con cómputo elástico no hay otro worker que lo coja."""
+    _enable_elastic_muscriptor(test_settings)
+    url = f"/v1/projects/{song['project']}/meter"
+    r = await client.post(url, headers=auth_headers, json={"meter": "3/4"})
+    assert r.status_code == 202, r.text
+    assert r.json()["state"] == "waiting_for_compute"
+    app = client._transport.app  # type: ignore[attr-defined]
+    async with create_sessionmaker(app.state.engine)() as s:
+        job = await s.get(ProcessingJob, uuid.UUID(r.json()["job_id"]))
+    assert job.params["execution_target"] == "gpu"
 
 
 async def test_meter_change_needs_a_transcription(client: AsyncClient, auth_headers):
