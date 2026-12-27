@@ -1,0 +1,18 @@
+# Contexto mínimo de Cloud Build para las dos imágenes GPU.
+**
+!pyproject.toml
+!uv.lock
+!packages/
+!packages/**
+!apps/
+!apps/api/
+!apps/api/pyproject.toml
+!services/
+!services/orchestrator/
+!services/orchestrator/**
+!infrastructure/
+!infrastructure/gcp/
+!infrastructure/gcp/**
+**/__pycache__/**
+**/*.pyc
+**/tests/**

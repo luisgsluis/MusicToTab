@@ -1,0 +1,1236 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.45.15.27210",
+      "templateHash": "3832271501381408588"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "spaincentral",
+      "metadata": {
+        "description": "Región principal. Spain Central concentra la plataforma y dispone de cuota NCASv3_T4 para esta suscripción."
+      }
+    },
+    "postgresqlAdminPassword": {
+      "type": "securestring",
+      "minLength": 24
+    },
+    "jwtSecret": {
+      "type": "securestring",
+      "minLength": 32
+    },
+    "computeControlToken": {
+      "type": "securestring",
+      "minLength": 24
+    },
+    "huggingFaceToken": {
+      "type": "securestring",
+      "minLength": 8,
+      "metadata": {
+        "description": "Token de Hugging Face con acceso aceptado a MuScriptor. Sólo se guarda en Key Vault."
+      }
+    },
+    "sshPublicKey": {
+      "type": "string",
+      "metadata": {
+        "description": "Clave pública SSH de aprovisionamiento. La NSG no permite SSH entrante."
+      }
+    },
+    "gpuAdminUsername": {
+      "type": "string",
+      "defaultValue": "mttadmin",
+      "metadata": {
+        "description": "Usuario administrativo de la VM GPU; sólo se admite autenticación mediante clave SSH."
+      }
+    },
+    "deployGpuVm": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Despliega la VM T4. Mantener false hasta disponer de cuota NCASv3_T4."
+      }
+    },
+    "gpuImageId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "ID opcional de una versión generalizada de Compute Gallery. Vacío usa Ubuntu HPC y customData para el primer aprovisionamiento."
+      }
+    },
+    "apiImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de imagen inicial de la API en ACR."
+      }
+    },
+    "webImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de imagen inicial de la web en ACR."
+      }
+    },
+    "controllerImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de imagen del controlador elástico en ACR."
+      }
+    },
+    "workerImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de imagen inicial del worker GPU en ACR."
+      }
+    },
+    "muscriptorImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de imagen inicial de MuScriptor GPU en ACR."
+      }
+    },
+    "separationImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de la imagen GPU exclusiva de separación."
+      }
+    },
+    "muscriptorWorkerImageTag": {
+      "type": "string",
+      "defaultValue": "bootstrap",
+      "metadata": {
+        "description": "Tag de la imagen ligera del puente de MuScriptor."
+      }
+    },
+    "googleClientId": {
+      "type": "string",
+      "metadata": {
+        "description": "Client ID público de Google Auth Platform para la aplicación web."
+      }
+    }
+  },
+  "variables": {
+    "resourceGroupName": "musictotab",
+    "commonTags": {
+      "application": "musictotab",
+      "environment": "test",
+      "managedBy": "bicep"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[variables('resourceGroupName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('commonTags')]"
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "musictotab-platform",
+      "resourceGroup": "[variables('resourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "commonTags": {
+            "value": "[variables('commonTags')]"
+          },
+          "postgresqlAdminPassword": {
+            "value": "[parameters('postgresqlAdminPassword')]"
+          },
+          "jwtSecret": {
+            "value": "[parameters('jwtSecret')]"
+          },
+          "computeControlToken": {
+            "value": "[parameters('computeControlToken')]"
+          },
+          "huggingFaceToken": {
+            "value": "[parameters('huggingFaceToken')]"
+          },
+          "sshPublicKey": {
+            "value": "[parameters('sshPublicKey')]"
+          },
+          "gpuAdminUsername": {
+            "value": "[parameters('gpuAdminUsername')]"
+          },
+          "deployGpuVm": {
+            "value": "[parameters('deployGpuVm')]"
+          },
+          "gpuImageId": {
+            "value": "[parameters('gpuImageId')]"
+          },
+          "apiImageTag": {
+            "value": "[parameters('apiImageTag')]"
+          },
+          "webImageTag": {
+            "value": "[parameters('webImageTag')]"
+          },
+          "controllerImageTag": {
+            "value": "[parameters('controllerImageTag')]"
+          },
+          "workerImageTag": {
+            "value": "[parameters('workerImageTag')]"
+          },
+          "muscriptorImageTag": {
+            "value": "[parameters('muscriptorImageTag')]"
+          },
+          "separationImageTag": {
+            "value": "[parameters('separationImageTag')]"
+          },
+          "muscriptorWorkerImageTag": {
+            "value": "[parameters('muscriptorWorkerImageTag')]"
+          },
+          "googleClientId": {
+            "value": "[parameters('googleClientId')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.45.15.27210",
+              "templateHash": "2087673122399350991"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "commonTags": {
+              "type": "object"
+            },
+            "postgresqlAdminPassword": {
+              "type": "securestring"
+            },
+            "jwtSecret": {
+              "type": "securestring"
+            },
+            "computeControlToken": {
+              "type": "securestring"
+            },
+            "huggingFaceToken": {
+              "type": "securestring"
+            },
+            "sshPublicKey": {
+              "type": "string"
+            },
+            "gpuAdminUsername": {
+              "type": "string"
+            },
+            "deployGpuVm": {
+              "type": "bool"
+            },
+            "gpuImageId": {
+              "type": "string"
+            },
+            "apiImageTag": {
+              "type": "string"
+            },
+            "webImageTag": {
+              "type": "string"
+            },
+            "controllerImageTag": {
+              "type": "string"
+            },
+            "workerImageTag": {
+              "type": "string"
+            },
+            "muscriptorImageTag": {
+              "type": "string"
+            },
+            "separationImageTag": {
+              "type": "string"
+            },
+            "muscriptorWorkerImageTag": {
+              "type": "string"
+            },
+            "googleClientId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "suffix": "[take(uniqueString(subscription().id, resourceGroup().id), 8)]",
+            "acrName": "[format('mtt{0}', variables('suffix'))]",
+            "artifactStorageName": "[format('mttart{0}', variables('suffix'))]",
+            "keyVaultName": "[format('kv-mtt-{0}', variables('suffix'))]",
+            "postgresName": "[format('psql-mtt-{0}', variables('suffix'))]",
+            "apiAppName": "[format('app-mtt-api-{0}', variables('suffix'))]",
+            "webAppName": "[format('app-mtt-web-{0}', variables('suffix'))]",
+            "functionAppName": "[format('func-mtt-{0}', variables('suffix'))]",
+            "gpuVmName": "vm-musictotab-gpu",
+            "apiUrl": "[format('https://{0}.azurewebsites.net', variables('apiAppName'))]",
+            "webUrl": "[format('https://{0}.azurewebsites.net', variables('webAppName'))]",
+            "functionUrl": "[format('https://{0}.azurewebsites.net', variables('functionAppName'))]",
+            "acrServer": "[format('{0}.azurecr.io', variables('acrName'))]",
+            "apiImage": "[format('{0}/mtt-api:{1}', variables('acrServer'), parameters('apiImageTag'))]",
+            "webImage": "[format('{0}/mtt-web:{1}', variables('acrServer'), parameters('webImageTag'))]",
+            "controllerImage": "[format('{0}/mtt-compute-controller:{1}', variables('acrServer'), parameters('controllerImageTag'))]",
+            "workerImage": "[format('{0}/mtt-worker-gpu:{1}', variables('acrServer'), parameters('workerImageTag'))]",
+            "muscriptorImage": "[format('{0}/mtt-muscriptor-gpu:{1}', variables('acrServer'), parameters('muscriptorImageTag'))]",
+            "separationImage": "[format('{0}/mtt-worker-separation:{1}', variables('acrServer'), parameters('separationImageTag'))]",
+            "muscriptorWorkerImage": "[format('{0}/mtt-worker-muscriptor-bridge:{1}', variables('acrServer'), parameters('muscriptorWorkerImageTag'))]",
+            "usePreparedGpuImage": "[not(empty(parameters('gpuImageId')))]",
+            "storageBlobDataContributorRoleId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+            "keyVaultSecretsUserRoleId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')]",
+            "acrPullRoleId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]",
+            "bootstrapSource": "#!/usr/bin/env bash\nset -euo pipefail\n\n# Este script sólo prepara el host y deja instalados dos comandos:\n# - musictotab-gpu-prepare-phase1: obtiene secretos/imágenes durante un despliegue mantenido.\n# - musictotab-gpu-start-phase1: arranque normal, completamente local salvo la telemetría.\n# La preparación no se ejecuta desde customData porque los roles RBAC de la identidad de la VM\n# se asignan después de crear el recurso.\n\ndata_device=/dev/disk/azure/scsi1/lun0\nfor attempt in $(seq 1 30); do\n  [ -b \"$data_device\" ] && break\n  if [ \"$attempt\" -eq 30 ]; then\n    echo \"No se encontró el disco de datos GPU\" >&2\n    exit 1\n  fi\n  sleep 2\ndone\n\nif ! blkid \"$data_device\" >/dev/null 2>&1; then\n  mkfs.ext4 -F \"$data_device\"\nfi\ndata_uuid=\"$(blkid -s UUID -o value \"$data_device\")\"\ninstall -d -m 0750 /var/lib/musictotab\ngrep -qE \"^UUID=${data_uuid}[[:space:]]+/var/lib/musictotab[[:space:]]\" /etc/fstab || \\\n  printf 'UUID=%s /var/lib/musictotab ext4 defaults,nofail 0 2\\n' \"$data_uuid\" >>/etc/fstab\nmountpoint -q /var/lib/musictotab || mount /var/lib/musictotab\ninstall -d -m 0710 /var/lib/musictotab/docker /var/lib/musictotab/containerd\ninstall -d -m 0750 /etc/musictotab\n# La imagen MuScriptor se ejecuta sin privilegios (UID/GID 10001). El bind mount\n# sustituye los permisos definidos dentro de la imagen, por lo que el directorio\n# persistente debe pertenecer explícitamente a ese usuario también en el host.\ninstall -d -m 0750 -o 10001 -g 10001 /var/lib/musictotab/hf-cache\n\n# Algunas imágenes HPC elevan este periodo a 300 s. Eso no afecta al trabajo musical, pero hace\n# que Run Command y el resto de extensiones tarden casi cinco minutos en recibir cada Goal State.\n# El valor recomendado y predeterminado por WALinuxAgent es 6 s. No se reinicia el agente desde\n# customData: el despliegue mantenido o el siguiente boot aplicarán el cambio de forma segura.\nif [ -f /etc/waagent.conf ]; then\n  if grep -qE '^Extensions\\.GoalStatePeriod[[:space:]]*=' /etc/waagent.conf; then\n    sed -i -E 's/^Extensions\\.GoalStatePeriod[[:space:]]*=.*/Extensions.GoalStatePeriod=6/' \\\n      /etc/waagent.conf\n  else\n    printf '\\nExtensions.GoalStatePeriod=6\\n' >>/etc/waagent.conf\n  fi\nfi\n\ninstall -d -m 0755 /etc/docker\npython3 - <<'PY'\nimport json\nfrom pathlib import Path\n\npath = Path(\"/etc/docker/daemon.json\")\ntry:\n    config = json.loads(path.read_text(encoding=\"utf-8\")) if path.exists() else {}\nexcept json.JSONDecodeError:\n    config = {}\nconfig[\"data-root\"] = \"/var/lib/musictotab/docker\"\npath.write_text(json.dumps(config, indent=2) + \"\\n\", encoding=\"utf-8\")\nPY\n\ninstall -d -m 0755 /etc/containerd\nif [ ! -s /etc/containerd/config.toml ]; then\n  containerd config default >/etc/containerd/config.toml\nfi\nif grep -qE '^root[[:space:]]*=' /etc/containerd/config.toml; then\n  sed -i -E 's#^root[[:space:]]*=.*#root = \"/var/lib/musictotab/containerd\"#' /etc/containerd/config.toml\nelse\n  sed -i '1i root = \"/var/lib/musictotab/containerd\"' /etc/containerd/config.toml\nfi\n\ninstall -d -m 0755 /etc/systemd/system/docker.service.d /etc/systemd/system/containerd.service.d\ncat >/etc/systemd/system/docker.service.d/musictotab-data.conf <<'UNIT'\n[Unit]\nRequiresMountsFor=/var/lib/musictotab\nAfter=var-lib-musictotab.mount\nUNIT\ncat >/etc/systemd/system/containerd.service.d/musictotab-data.conf <<'UNIT'\n[Unit]\nRequiresMountsFor=/var/lib/musictotab\nAfter=var-lib-musictotab.mount\nUNIT\nsystemctl daemon-reload\ntimeout 60s systemctl restart containerd docker\n\nif ! command -v az >/dev/null 2>&1; then\n  curl -sL https://aka.ms/InstallAzureCLIDeb | bash\nfi\n\ncat >/usr/local/sbin/musictotab-gpu-start-phase1 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n\nlog() { logger -t musictotab-gpu-phase1 \"$*\"; echo \"$*\"; }\n\nevent_buffer=/run/musictotab-boot-events.tsv\nruntime_env=/etc/musictotab/runtime-phase1.env\ncompute_env=/etc/musictotab/compute-phase1.env\n: >\"$event_buffer\"\n\nrequire_root_config() {\n  local path=\"$1\"\n  local metadata\n  [ -f \"$path\" ] || { log \"Falta el runtime preparado: $path\"; return 1; }\n  metadata=\"$(stat -c '%u:%g:%a' \"$path\")\"\n  case \"$metadata\" in\n    0:0:600|0:0:400) ;;\n    *) log \"Permisos inseguros en $path ($metadata; se requiere root:root y 0600/0400)\"; return 1 ;;\n  esac\n}\n\nrequire_root_config \"$runtime_env\"\nrequire_root_config \"$compute_env\"\n# shellcheck disable=SC1090\nsource \"$runtime_env\"\n# shellcheck disable=SC1090\nsource \"$compute_env\"\n: \"${MTT_BOOT_COMPUTE_TOKEN:?Falta MTT_BOOT_COMPUTE_TOKEN}\"\n: \"${MTT_WORKER_CONTAINER:?Falta MTT_WORKER_CONTAINER}\"\n: \"${MTT_WORKER_IMAGE_ID:?Falta MTT_WORKER_IMAGE_ID}\"\n: \"${MTT_MUSCRIPTOR_CONTAINER:?Falta MTT_MUSCRIPTOR_CONTAINER}\"\n: \"${MTT_MUSCRIPTOR_IMAGE_ID:?Falta MTT_MUSCRIPTOR_IMAGE_ID}\"\n\nrecord_event() {\n  local name=\"$1\"\n  local occurred_at=\"$2\"\n  local service=\"${3:-}\"\n  printf '%s\\t%s\\t%s\\n' \"$name\" \"$occurred_at\" \"$service\" >>\"$event_buffer\"\n}\n\nsystemd_event() {\n  local name=\"$1\"\n  local unit=\"$2\"\n  local entered=\"\"\n  entered=\"$(systemctl show \"$unit\" --property=ActiveEnterTimestamp --value 2>/dev/null || true)\"\n  if [ -n \"$entered\" ] && [ \"$entered\" != \"n/a\" ]; then\n    record_event \"$name\" \"$(date --date=\"$entered\" --iso-8601=seconds)\" \"$unit\"\n  fi\n}\n\nflush_events() {\n  MTT_BOOT_EVENT_BUFFER=\"$event_buffer\" MTT_BOOT_COMPUTE_TOKEN=\"$MTT_BOOT_COMPUTE_TOKEN\" python3 - <<'PY'\nimport json\nimport os\nimport time\nimport urllib.request\nfrom pathlib import Path\n\nbuffer = Path(os.environ[\"MTT_BOOT_EVENT_BUFFER\"])\nheaders = {\"Authorization\": f\"Bearer {os.environ['MTT_BOOT_COMPUTE_TOKEN']}\"}\ndemand_url = \"__API_URL__/v1/system/compute-demand\"\nstatus_url = \"__API_URL__/v1/system/compute-status\"\ndemand = None\nfor _ in range(4):\n    try:\n        request = urllib.request.Request(demand_url, headers=headers)\n        with urllib.request.urlopen(request, timeout=3) as response:\n            demand = json.loads(response.read())\n        if demand.get(\"boot_id\"):\n            break\n    except Exception:\n        pass\n    time.sleep(1)\nif not demand or not demand.get(\"boot_id\"):\n    raise RuntimeError(\"La API no publicó boot_id para los hitos del guest\")\nlines = buffer.read_text(encoding=\"utf-8\").splitlines() if buffer.exists() else []\nfor line in lines:\n    name, occurred_at, service = (line.split(\"\\t\", 2) + [\"\"])[:3]\n    payload = {\n        \"state\": \"booting\",\n        \"event\": name,\n        \"boot_id\": demand[\"boot_id\"],\n        \"job_ids\": demand.get(\"job_ids\", []),\n        \"occurred_at\": occurred_at,\n        \"source\": \"guest\",\n        \"details\": {\"service\": service, \"runtime\": \"prepared-phase1\"},\n    }\n    request = urllib.request.Request(\n        status_url,\n        data=json.dumps(payload).encode(\"utf-8\"),\n        headers={**headers, \"Content-Type\": \"application/json\"},\n        method=\"POST\",\n    )\n    with urllib.request.urlopen(request, timeout=3) as response:\n        response.read()\nbuffer.write_text(\"\", encoding=\"utf-8\")\nPath(\"/run/musictotab-boot-id\").write_text(str(demand[\"boot_id\"]), encoding=\"utf-8\")\nPY\n}\n\nreport_boot_failure() {\n  local exit_code=\"$?\"\n  MTT_BOOT_COMPUTE_TOKEN=\"$MTT_BOOT_COMPUTE_TOKEN\" MTT_BOOT_EXIT_CODE=\"$exit_code\" python3 - <<'PY' || true\nimport json\nimport os\nimport urllib.request\n\nheaders = {\"Authorization\": f\"Bearer {os.environ['MTT_BOOT_COMPUTE_TOKEN']}\"}\ntry:\n    request = urllib.request.Request(\"__API_URL__/v1/system/compute-demand\", headers=headers)\n    with urllib.request.urlopen(request, timeout=3) as response:\n        demand = json.loads(response.read())\n    payload = {\n        \"state\": \"error\",\n        \"job_ids\": demand.get(\"job_ids\", []),\n        \"boot_id\": demand.get(\"boot_id\"),\n        \"source\": \"guest\",\n        \"message\": f\"El runtime GPU preparado falló (exit {os.environ['MTT_BOOT_EXIT_CODE']})\",\n    }\n    request = urllib.request.Request(\n        \"__API_URL__/v1/system/compute-status\",\n        data=json.dumps(payload).encode(\"utf-8\"),\n        headers={**headers, \"Content-Type\": \"application/json\"},\n        method=\"POST\",\n    )\n    with urllib.request.urlopen(request, timeout=3) as response:\n        response.read()\nexcept Exception:\n    pass\nPY\n  exit \"$exit_code\"\n}\ntrap report_boot_failure ERR\n\nsystemd_event guest_agent_ready walinuxagent.service\ninstall -d -m 0750 /var/lib/musictotab\nif ! mountpoint -q /var/lib/musictotab; then\n  timeout 30s mount /var/lib/musictotab\nfi\nrecord_event data_disk_mounted \"$(date --iso-8601=seconds)\" var-lib-musictotab.mount\n\nwait_nvidia() {\n  for attempt in $(seq 1 30); do\n    if timeout 5s nvidia-smi >/dev/null 2>&1; then\n      record_event nvidia_ready \"$(date --iso-8601=seconds)\" nvidia-smi\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || { log \"NVIDIA no está disponible tras 150 segundos\"; return 1; }\n    sleep 5\n  done\n}\n\nwait_docker() {\n  timeout 30s systemctl start containerd.service\n  timeout 30s systemctl start docker.service\n  for attempt in $(seq 1 30); do\n    if timeout 5s docker info >/dev/null 2>&1; then\n      record_event docker_ready \"$(date --iso-8601=seconds)\" docker.service\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || { log \"Docker no está disponible tras 150 segundos\"; return 1; }\n    sleep 5\n  done\n}\n\nwait_nvidia & nvidia_pid=$!\nwait_docker & docker_pid=$!\nwait \"$nvidia_pid\"\nwait \"$docker_pid\"\nflush_events || log \"No se pudieron publicar todavía los hitos iniciales\"\n\nverify_container() {\n  local container=\"$1\"\n  local expected_image_id=\"$2\"\n  local actual_image_id\n  actual_image_id=\"$(docker container inspect --format '{{.Image}}' \"$container\" 2>/dev/null)\" || {\n    log \"No existe el contenedor preparado $container\"\n    return 1\n  }\n  if [ \"$actual_image_id\" != \"$expected_image_id\" ]; then\n    log \"Imagen inesperada en $container: $actual_image_id (esperada $expected_image_id)\"\n    return 1\n  fi\n}\n\nverify_container \"$MTT_MUSCRIPTOR_CONTAINER\" \"$MTT_MUSCRIPTOR_IMAGE_ID\"\nverify_container \"$MTT_WORKER_CONTAINER\" \"$MTT_WORKER_IMAGE_ID\"\ndocker start \"$MTT_MUSCRIPTOR_CONTAINER\" \"$MTT_WORKER_CONTAINER\" >/dev/null\nfor container in \"$MTT_MUSCRIPTOR_CONTAINER\" \"$MTT_WORKER_CONTAINER\"; do\n  [ \"$(docker container inspect --format '{{.State.Running}}' \"$container\")\" = \"true\" ] || {\n    log \"El contenedor $container no quedó en ejecución\"\n    exit 1\n  }\ndone\nrecord_event engine_process_started \"$(date --iso-8601=seconds)\" \"$MTT_WORKER_CONTAINER\"\nflush_events || log \"No se pudo publicar inmediatamente engine_process_started\"\ntrap - ERR\nlog \"Contenedores GPU preparados iniciados\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-start-phase1\n\ncat >/usr/local/sbin/musictotab-gpu-prepare-phase1 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n\nlog() { logger -t musictotab-gpu-prepare-phase1 \"$*\"; echo \"$*\"; }\n[ \"$(id -u)\" -eq 0 ] || { log \"La preparación requiere root\"; exit 1; }\nmountpoint -q /var/lib/musictotab || timeout 30s mount /var/lib/musictotab\ntimeout 30s systemctl start containerd.service\ntimeout 30s systemctl start docker.service\ntimeout 10s docker info >/dev/null\naz login --identity --allow-no-subscriptions --output none\n\nread_secret() {\n  local secret_name=\"$1\"\n  local value=\"\"\n  for attempt in $(seq 1 24); do\n    value=\"$(az keyvault secret show --vault-name '__KEY_VAULT_NAME__' --name \"$secret_name\" --query value -o tsv 2>/dev/null || true)\"\n    if [ -n \"$value\" ]; then\n      printf '%s' \"$value\"\n      return 0\n    fi\n    sleep 5\n  done\n  log \"No se pudo leer el secreto $secret_name\"\n  return 1\n}\n\ndatabase_url=\"$(read_secret database-url)\"\njwt_secret=\"$(read_secret jwt-secret)\"\ncompute_token=\"$(read_secret compute-control-token)\"\nhf_token=\"$(read_secret huggingface-token)\"\n\nprepare_dir=\"$(mktemp -d /etc/musictotab/.phase1-prepare.XXXXXX)\"\ncleanup() { rm -rf -- \"$prepare_dir\"; }\ntrap cleanup EXIT\numask 077\ncat >\"$prepare_dir/worker.env\" <<ENV\nMTT_ENVIRONMENT=production\nMTT_DATABASE_URL=${database_url}\nMTT_QUEUE_BACKEND=database\nMTT_JWT_SECRET=${jwt_secret}\nMTT_COOKIE_SECURE=true\nMTT_CORS_ORIGINS=[\"__WEB_URL__\"]\nMTT_STORAGE_BACKEND=azure_blob\nMTT_AZURE_STORAGE_ACCOUNT_URL=__STORAGE_URL__\nMTT_AZURE_STORAGE_CONTAINER=mtt-artifacts\nMTT_RETENTION_DERIVED_DAYS=30\nMTT_QUALITY_PROFILE_ENABLED=true\nMTT_DEFAULT_SEPARATION_PROFILE=quality\nMTT_COMPUTE_BACKEND=cuda\nMTT_COMPUTE_CONTROL_BACKEND=webhook\nMTT_COMPUTE_CONTROL_URL=__FUNCTION_URL__/api/activate\nMTT_COMPUTE_CONTROL_TOKEN=${compute_token}\nMTT_COMPUTE_STATUS_URL=__API_URL__/v1/system/compute-status\nMTT_COMPUTE_IDLE_SECONDS=300\nMTT_QUEUE_NAME=mtt:queue:quality\nMTT_WORKER_ID=worker-quality-gpu\nMTT_WORKER_MAX_JOBS=1\nMTT_WORKER_JOB_TIMEOUT_SECONDS=7500\nMTT_WORKER_STAGE_STALE_SECONDS=180\nMTT_WORK_DIR=/tmp/mtt-work\nMTT_MUSCRIPTOR_ENABLED=true\nMTT_MUSCRIPTOR_BASE_URL=http://muscriptor:8222\nMTT_MUSCRIPTOR_DEVICE=cuda\nMTT_MUSCRIPTOR_TIMEOUT_SECONDS=7200\nMTT_MUSCRIPTOR_STARTUP_TIMEOUT_SECONDS=900\nENV\ncat >\"$prepare_dir/muscriptor.env\" <<ENV\nHF_TOKEN=${hf_token}\nHUGGING_FACE_HUB_TOKEN=${hf_token}\nHF_HOME=/models/huggingface\nMTT_MUSCRIPTOR_DEVICE=cuda\nENV\nprintf 'MTT_BOOT_COMPUTE_TOKEN=%q\\n' \"$compute_token\" >\"$prepare_dir/compute.env\"\n\nacr_token=\"$(az acr login --name '__ACR_NAME__' --expose-token --query accessToken -o tsv)\"\nprintf '%s' \"$acr_token\" | docker login '__ACR_SERVER__' \\\n  --username 00000000-0000-0000-0000-000000000000 --password-stdin >/dev/null\ndocker pull '__MUSCRIPTOR_IMAGE__'\ndocker pull '__WORKER_IMAGE__'\nmuscriptor_image_id=\"$(docker image inspect --format '{{.Id}}' '__MUSCRIPTOR_IMAGE__')\"\nworker_image_id=\"$(docker image inspect --format '{{.Id}}' '__WORKER_IMAGE__')\"\n[[ \"$muscriptor_image_id\" == sha256:* ]] || { log \"Checksum MuScriptor inválido\"; exit 1; }\n[[ \"$worker_image_id\" == sha256:* ]] || { log \"Checksum worker inválido\"; exit 1; }\ndocker logout '__ACR_SERVER__' >/dev/null 2>&1 || true\n[ ! -f /root/.docker/config.json ] || chmod 0600 /root/.docker/config.json\n\ndocker network inspect musictotab >/dev/null 2>&1 || docker network create musictotab >/dev/null\ntimeout 90s systemctl stop musictotab-gpu-phase1.service >/dev/null 2>&1 || true\ntimeout 90s docker rm -f \\\n  mtt-worker-prepared mtt-muscriptor-prepared >/dev/null 2>&1 || true\ndocker create \\\n  --name mtt-muscriptor-prepared \\\n  --label com.musictotab.runtime=prepared-phase1 \\\n  --network musictotab \\\n  --network-alias muscriptor \\\n  --gpus all \\\n  --env-file \"$prepare_dir/muscriptor.env\" \\\n  --volume /var/lib/musictotab/hf-cache:/models/huggingface \\\n  --restart no \\\n  '__MUSCRIPTOR_IMAGE__' >/dev/null\ndocker create \\\n  --name mtt-worker-prepared \\\n  --label com.musictotab.runtime=prepared-phase1 \\\n  --network musictotab \\\n  --gpus all \\\n  --env-file \"$prepare_dir/worker.env\" \\\n  --restart no \\\n  '__WORKER_IMAGE__' >/dev/null\n\n[ \"$(docker container inspect --format '{{.Image}}' mtt-muscriptor-prepared)\" = \"$muscriptor_image_id\" ]\n[ \"$(docker container inspect --format '{{.Image}}' mtt-worker-prepared)\" = \"$worker_image_id\" ]\n{\n  printf 'MTT_RUNTIME_VERSION=%q\\n' 'prepared-phase1'\n  printf 'MTT_RUNTIME_PREPARED_AT=%q\\n' \"$(date --iso-8601=seconds)\"\n  printf 'MTT_MUSCRIPTOR_CONTAINER=%q\\n' 'mtt-muscriptor-prepared'\n  printf 'MTT_MUSCRIPTOR_IMAGE_ID=%q\\n' \"$muscriptor_image_id\"\n  printf 'MTT_MUSCRIPTOR_IMAGE_REF=%q\\n' '__MUSCRIPTOR_IMAGE__'\n  printf 'MTT_WORKER_CONTAINER=%q\\n' 'mtt-worker-prepared'\n  printf 'MTT_WORKER_IMAGE_ID=%q\\n' \"$worker_image_id\"\n  printf 'MTT_WORKER_IMAGE_REF=%q\\n' '__WORKER_IMAGE__'\n} >\"$prepare_dir/runtime.env\"\n\ninstall -o root -g root -m 0600 \"$prepare_dir/worker.env\" /etc/musictotab/worker-phase1.env\ninstall -o root -g root -m 0600 \"$prepare_dir/muscriptor.env\" /etc/musictotab/muscriptor-phase1.env\ninstall -o root -g root -m 0600 \"$prepare_dir/compute.env\" /etc/musictotab/compute-phase1.env\ninstall -o root -g root -m 0600 \"$prepare_dir/runtime.env\" /etc/musictotab/runtime-phase1.env\n\n# Los contenedores ya contienen una copia de las variables en su configuración. Los ficheros\n# persistentes documentan la revisión y permiten rotarla sólo durante un nuevo despliegue.\ntimeout 90s systemctl stop musictotab-gpu.service >/dev/null 2>&1 || true\ntimeout 90s docker stop -t 45 mtt-worker mtt-muscriptor >/dev/null 2>&1 || true\nsystemctl disable musictotab-gpu.service >/dev/null 2>&1 || true\nsystemctl enable musictotab-gpu-phase1.service >/dev/null\nlog \"Runtime prepared-phase1 listo: worker=$worker_image_id muscriptor=$muscriptor_image_id\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-prepare-phase1\n\ncat >/usr/local/sbin/musictotab-gpu-rollback-phase0 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n[ \"$(id -u)\" -eq 0 ] || { echo \"El rollback requiere root\" >&2; exit 1; }\nsystemctl disable --now musictotab-gpu-phase1.service >/dev/null 2>&1 || true\nif [ ! -f /etc/systemd/system/musictotab-gpu.service ]; then\n  echo \"No existe la unidad phase0 en este host\" >&2\n  exit 1\nfi\nsystemctl enable musictotab-gpu.service >/dev/null\nsystemctl start musictotab-gpu.service\necho \"Rollback a phase0 completado\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-rollback-phase0\n\ncat >/etc/systemd/system/musictotab-gpu-phase1.service <<'UNIT'\n[Unit]\nDescription=MusicToTab GPU prepared runtime (phase 1)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/musictotab-gpu-start-phase1\nExecStop=-/usr/bin/docker stop -t 45 mtt-worker-prepared mtt-muscriptor-prepared\nTimeoutStartSec=300\nTimeoutStopSec=90\n\n[Install]\nWantedBy=multi-user.target\nUNIT\n\ninstall -d -m 0755 /usr/local/lib/musictotab\ncat >/usr/local/lib/musictotab/gpu_phase2_supervisor.py <<'PYTHON'\n\"\"\"Selecciona un único runtime GPU preparado según el trabajo persistido más antiguo.\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport os\nimport signal\nimport subprocess\nimport time\nimport urllib.request\nfrom datetime import datetime\nfrom pathlib import Path\n\nAPI_URL = \"__API_URL__\"\nTOKEN = os.environ[\"MTT_BOOT_COMPUTE_TOKEN\"]\nWORKER_IMAGE_ID = os.environ[\"MTT_WORKER_IMAGE_ID\"]\nMUSCRIPTOR_IMAGE_ID = os.environ[\"MTT_MUSCRIPTOR_IMAGE_ID\"]\nMUSCRIPTOR = os.environ[\"MTT_MUSCRIPTOR_CONTAINER\"]\nRUNTIME_VERSION = os.environ.get(\"MTT_RUNTIME_VERSION\", \"selective-phase2\")\nBOOT_EVENT_BUFFER = Path(\n    os.environ.get(\"MTT_BOOT_EVENT_BUFFER\", \"/run/musictotab-boot-events-phase2.tsv\")\n)\nWORKERS = {\n    \"separation\": os.environ[\"MTT_SEPARATION_CONTAINER\"],\n    \"muscriptor\": os.environ[\"MTT_MUSCRIPTOR_WORKER_CONTAINER\"],\n}\nWORKER_IMAGE_IDS = {\n    \"separation\": os.environ.get(\"MTT_SEPARATION_IMAGE_ID\", WORKER_IMAGE_ID),\n    \"muscriptor\": os.environ.get(\"MTT_MUSCRIPTOR_WORKER_IMAGE_ID\", WORKER_IMAGE_ID),\n}\nSTOP = False\n\n\ndef log(message: str) -> None:\n    print(f\"{datetime.now().astimezone().isoformat()} {message}\", flush=True)\n\n\ndef request_json(path: str, *, payload: dict[str, object] | None = None) -> dict[str, object]:\n    headers = {\"Authorization\": f\"Bearer {TOKEN}\", \"Accept\": \"application/json\"}\n    data = None\n    method = \"GET\"\n    if payload is not None:\n        headers[\"Content-Type\"] = \"application/json\"\n        data = json.dumps(payload).encode(\"utf-8\")\n        method = \"POST\"\n    request = urllib.request.Request(f\"{API_URL}{path}\", data=data, headers=headers, method=method)\n    with urllib.request.urlopen(request, timeout=4) as response:\n        return dict(json.loads(response.read()))\n\n\ndef docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:\n    return subprocess.run(\n        [\"docker\", *args],\n        check=check,\n        capture_output=True,\n        text=True,\n        timeout=60,\n    )\n\n\ndef running(container: str) -> bool:\n    result = docker(\"inspect\", \"--format\", \"{{.State.Running}}\", container, check=False)\n    return result.returncode == 0 and result.stdout.strip() == \"true\"\n\n\ndef verify(container: str, expected_image_id: str) -> None:\n    result = docker(\"inspect\", \"--format\", \"{{.Image}}\", container)\n    if result.stdout.strip() != expected_image_id:\n        raise RuntimeError(f\"Imagen inesperada en {container}: {result.stdout.strip()}\")\n\n\ndef stop(container: str) -> None:\n    if running(container):\n        docker(\"stop\", \"-t\", \"15\", container)\n\n\ndef report_event(\n    demand: dict[str, object],\n    event: str,\n    *,\n    engine: str | None = None,\n    occurred_at: str | None = None,\n    service: str | None = None,\n) -> None:\n    payload: dict[str, object] = {\n        \"state\": \"booting\",\n        \"event\": event,\n        \"source\": \"guest\",\n        \"boot_id\": demand.get(\"boot_id\"),\n        \"job_ids\": demand.get(\"job_ids\", []),\n        \"occurred_at\": occurred_at or datetime.now().astimezone().isoformat(),\n        \"details\": {\"runtime\": RUNTIME_VERSION, \"service\": service or \"\"},\n    }\n    if engine:\n        payload[\"engine\"] = engine\n    request_json(\"/v1/system/compute-status\", payload=payload)\n\n\ndef flush_boot_events(demand: dict[str, object]) -> None:\n    path = BOOT_EVENT_BUFFER\n    if not path.exists():\n        return\n    for line in path.read_text(encoding=\"utf-8\").splitlines():\n        name, occurred_at, service = (line.split(\"\\t\", 2) + [\"\"])[:3]\n        report_event(demand, name, occurred_at=occurred_at, service=service)\n    path.write_text(\"\", encoding=\"utf-8\")\n\n\ndef selector(demand: dict[str, object]) -> tuple[str, str] | None:\n    engine = str(demand.get(\"required_engine\") or \"\")\n    if engine == \"muscriptor\":\n        return \"muscriptor\", engine\n    if engine == \"separation\":\n        return engine, engine\n    return None\n\n\ndef activate(target_key: str, engine: str, demand: dict[str, object]) -> None:\n    target = WORKERS[target_key]\n    for container in set(WORKERS.values()):\n        if container != target:\n            stop(container)\n    if engine == \"muscriptor\":\n        if not running(MUSCRIPTOR):\n            docker(\"start\", MUSCRIPTOR)\n    else:\n        stop(MUSCRIPTOR)\n    if not running(target):\n        docker(\"start\", target)\n    if not running(target):\n        raise RuntimeError(f\"El contenedor {target} no quedó en ejecución\")\n    report_event(demand, \"engine_process_started\", engine=engine, service=target)\n    log(f\"runtime seleccionado: {target_key} ({target})\")\n\n\ndef stop_signal(_signum: int, _frame: object) -> None:\n    global STOP\n    STOP = True\n\n\ndef main() -> None:\n    signal.signal(signal.SIGTERM, stop_signal)\n    signal.signal(signal.SIGINT, stop_signal)\n    verify(MUSCRIPTOR, MUSCRIPTOR_IMAGE_ID)\n    for key, worker in WORKERS.items():\n        verify(worker, WORKER_IMAGE_IDS[key])\n    current: str | None = None\n    boot_events_sent = False\n    while not STOP:\n        try:\n            demand = request_json(\"/v1/system/compute-demand\")\n            if demand.get(\"demanded\") and demand.get(\"boot_id\") and not boot_events_sent:\n                flush_boot_events(demand)\n                boot_events_sent = True\n            selected = selector(demand) if demand.get(\"demanded\") else None\n            selected_container = WORKERS[selected[0]] if selected else None\n            dependency_down = bool(\n                selected\n                and selected[1] == \"muscriptor\"\n                and not running(MUSCRIPTOR)\n            )\n            if selected and (\n                selected[0] != current\n                or not running(str(selected_container))\n                or dependency_down\n            ):\n                activate(selected[0], selected[1], demand)\n                current = selected[0]\n        except Exception as exc:  # no se detiene un runtime sano ante un fallo de control\n            log(f\"selección diferida: {type(exc).__name__}: {exc}\")\n        for _ in range(4):\n            if STOP:\n                break\n            time.sleep(0.5)\n\n\nif __name__ == \"__main__\":\n    main()\nPYTHON\nchmod 0750 /usr/local/lib/musictotab/gpu_phase2_supervisor.py\n\ncat >/usr/local/sbin/musictotab-gpu-start-phase2 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n\nlog() { logger -t musictotab-gpu-phase2 \"$*\"; echo \"$*\"; }\nevent_buffer=/run/musictotab-boot-events-phase2.tsv\nruntime_env=/etc/musictotab/runtime-phase2.env\ncompute_env=/etc/musictotab/compute-phase2.env\n: >\"$event_buffer\"\n\nrequire_root_config() {\n  local path=\"$1\" metadata\n  [ -f \"$path\" ] || { log \"Falta el runtime preparado: $path\"; return 1; }\n  metadata=\"$(stat -c '%u:%g:%a' \"$path\")\"\n  case \"$metadata\" in\n    0:0:600|0:0:400) ;;\n    *) log \"Permisos inseguros en $path ($metadata)\"; return 1 ;;\n  esac\n}\n\nrequire_root_config \"$runtime_env\"\nrequire_root_config \"$compute_env\"\n# shellcheck disable=SC1090\nsource \"$runtime_env\"\n# shellcheck disable=SC1090\nsource \"$compute_env\"\nexport MTT_BOOT_COMPUTE_TOKEN MTT_WORKER_IMAGE_ID MTT_MUSCRIPTOR_IMAGE_ID\nexport MTT_MUSCRIPTOR_CONTAINER MTT_SEPARATION_CONTAINER\nexport MTT_MUSCRIPTOR_WORKER_CONTAINER\n\nrecord_event() { printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"${3:-}\" >>\"$event_buffer\"; }\nentered=\"$(systemctl show walinuxagent.service --property=ActiveEnterTimestamp --value 2>/dev/null || true)\"\nif [ -n \"$entered\" ] && [ \"$entered\" != \"n/a\" ]; then\n  record_event guest_agent_ready \"$(date --date=\"$entered\" --iso-8601=seconds)\" walinuxagent.service\nfi\ninstall -d -m 0750 /var/lib/musictotab\nmountpoint -q /var/lib/musictotab || timeout 30s mount /var/lib/musictotab\nrecord_event data_disk_mounted \"$(date --iso-8601=seconds)\" var-lib-musictotab.mount\n\nwait_nvidia() {\n  for attempt in $(seq 1 30); do\n    if timeout 5s nvidia-smi >/dev/null 2>&1; then\n      record_event nvidia_ready \"$(date --iso-8601=seconds)\" nvidia-smi\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || return 1\n    sleep 5\n  done\n}\nwait_docker() {\n  timeout 30s systemctl start containerd.service\n  timeout 30s systemctl start docker.service\n  for attempt in $(seq 1 30); do\n    if timeout 5s docker info >/dev/null 2>&1; then\n      record_event docker_ready \"$(date --iso-8601=seconds)\" docker.service\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || return 1\n    sleep 5\n  done\n}\nwait_nvidia & nvidia_pid=$!\nwait_docker & docker_pid=$!\nwait \"$nvidia_pid\"\nwait \"$docker_pid\"\nexec python3 /usr/local/lib/musictotab/gpu_phase2_supervisor.py\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-start-phase2\n\ncat >/usr/local/sbin/musictotab-gpu-prepare-phase2 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n[ \"$(id -u)\" -eq 0 ] || { echo \"La preparación requiere root\" >&2; exit 1; }\n\n# Phase 1 concentra la única operación remota de mantenimiento: secretos, login y pull por digest.\n/usr/local/sbin/musictotab-gpu-prepare-phase1\n# shellcheck disable=SC1091\nsource /etc/musictotab/runtime-phase1.env\nprepare_dir=\"$(mktemp -d /etc/musictotab/.phase2-prepare.XXXXXX)\"\ncleanup() { rm -rf -- \"$prepare_dir\"; }\ntrap cleanup EXIT\numask 077\n\nbase_env=\"$prepare_dir/worker-base.env\"\ngrep -vE '^(MTT_QUEUE_NAME|MTT_WORKER_ID|MTT_WORKER_PREWARM_MODE|MTT_WORKER_PREWARM_INSTRUMENT|MTT_WORKER_ENGINE|MTT_WORKER_ENGINE_CLASS|MTT_DATABASE_WORKER_JOB_FILTER|MTT_MUSCRIPTOR_ENABLED)=' \\\n  /etc/musictotab/worker-phase1.env >\"$base_env\"\n\nmake_worker_env() {\n  local destination=\"$1\" queue=\"$2\" worker_id=\"$3\" mode=\"$4\" engine=\"$5\" engine_class=\"$6\" instrument=\"${7:-}\"\n  cp \"$base_env\" \"$destination\"\n  {\n    printf 'MTT_QUEUE_NAME=%s\\n' \"$queue\"\n    printf 'MTT_WORKER_ID=%s\\n' \"$worker_id\"\n    printf 'MTT_WORKER_PREWARM_MODE=%s\\n' \"$mode\"\n    printf 'MTT_WORKER_ENGINE=%s\\n' \"$engine\"\n    printf 'MTT_WORKER_ENGINE_CLASS=%s\\n' \"$engine_class\"\n    printf 'MTT_DATABASE_WORKER_JOB_FILTER=%s\\n' \"$([ -z \"$instrument\" ] && echo \"$engine\" || echo \"$engine:$instrument\")\"\n    printf 'MTT_MUSCRIPTOR_ENABLED=%s\\n' \"$([ \"$engine\" = muscriptor ] && echo true || echo false)\"\n    [ -z \"$instrument\" ] || printf 'MTT_WORKER_PREWARM_INSTRUMENT=%s\\n' \"$instrument\"\n  } >>\"$destination\"\n}\n\nmake_worker_env \"$prepare_dir/separation.env\" mtt:queue:gpu:separation worker-gpu-separation separation separation separation\nmake_worker_env \"$prepare_dir/muscriptor-worker.env\" mtt:queue:gpu:muscriptor worker-gpu-muscriptor muscriptor muscriptor muscriptor\n\ntimeout 90s systemctl stop musictotab-gpu-phase2.service >/dev/null 2>&1 || true\ntimeout 90s docker rm -f \\\n  mtt-worker-separation-prepared \\\n  mtt-worker-muscriptor-bridge-prepared >/dev/null 2>&1 || true\n\ncreate_worker() {\n  local name=\"$1\" env_file=\"$2\"\n  docker create \\\n    --name \"$name\" \\\n    --label com.musictotab.runtime=selective-phase2 \\\n    --network musictotab \\\n    --gpus all \\\n    --env-file \"$env_file\" \\\n    --restart no \\\n    \"$MTT_WORKER_IMAGE_REF\" >/dev/null\n  [ \"$(docker container inspect --format '{{.Image}}' \"$name\")\" = \"$MTT_WORKER_IMAGE_ID\" ]\n}\ncreate_worker mtt-worker-separation-prepared \"$prepare_dir/separation.env\"\ncreate_worker mtt-worker-muscriptor-bridge-prepared \"$prepare_dir/muscriptor-worker.env\"\n\n{\n  printf 'MTT_RUNTIME_VERSION=%q\\n' selective-phase2\n  printf 'MTT_RUNTIME_PREPARED_AT=%q\\n' \"$(date --iso-8601=seconds)\"\n  printf 'MTT_WORKER_IMAGE_ID=%q\\n' \"$MTT_WORKER_IMAGE_ID\"\n  printf 'MTT_WORKER_IMAGE_REF=%q\\n' \"$MTT_WORKER_IMAGE_REF\"\n  printf 'MTT_MUSCRIPTOR_IMAGE_ID=%q\\n' \"$MTT_MUSCRIPTOR_IMAGE_ID\"\n  printf 'MTT_MUSCRIPTOR_CONTAINER=%q\\n' \"$MTT_MUSCRIPTOR_CONTAINER\"\n  printf 'MTT_SEPARATION_CONTAINER=%q\\n' mtt-worker-separation-prepared\n  printf 'MTT_MUSCRIPTOR_WORKER_CONTAINER=%q\\n' mtt-worker-muscriptor-bridge-prepared\n} >\"$prepare_dir/runtime.env\"\n\ninstall -o root -g root -m 0600 \"$prepare_dir/runtime.env\" /etc/musictotab/runtime-phase2.env\ninstall -o root -g root -m 0600 /etc/musictotab/compute-phase1.env /etc/musictotab/compute-phase2.env\nfor env_name in separation muscriptor-worker; do\n  install -o root -g root -m 0600 \"$prepare_dir/$env_name.env\" \"/etc/musictotab/worker-phase2-$env_name.env\"\ndone\nsystemctl disable musictotab-gpu-phase1.service >/dev/null 2>&1 || true\nsystemctl enable musictotab-gpu-phase2.service >/dev/null\necho \"Runtime selective-phase2 preparado; no se ha arrancado ningún motor\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-prepare-phase2\n\ncat >/usr/local/sbin/musictotab-gpu-rollback-phase1 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n[ \"$(id -u)\" -eq 0 ] || { echo \"El rollback requiere root\" >&2; exit 1; }\nsystemctl disable --now musictotab-gpu-phase2.service >/dev/null 2>&1 || true\nsystemctl enable musictotab-gpu-phase1.service >/dev/null\nsystemctl start musictotab-gpu-phase1.service\necho \"Rollback a prepared-phase1 completado\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-rollback-phase1\n\ncat >/etc/systemd/system/musictotab-gpu-phase2.service <<'UNIT'\n[Unit]\nDescription=MusicToTab selective GPU runtime supervisor (phase 2)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/musictotab-gpu-start-phase2\nExecStop=-/usr/bin/docker stop -t 15 mtt-worker-separation-prepared mtt-worker-muscriptor-bridge-prepared mtt-muscriptor-prepared\nRestart=on-failure\nRestartSec=2\nTimeoutStartSec=300\nTimeoutStopSec=90\n\n[Install]\nWantedBy=multi-user.target\nUNIT\n\ncat >/usr/local/sbin/musictotab-gpu-start-phase4 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n\nlog() { logger -t musictotab-gpu-phase4 \"$*\"; echo \"$*\"; }\nevent_buffer=/run/musictotab-boot-events-phase4.tsv\nruntime_env=/etc/musictotab/runtime-phase4.env\ncompute_env=/etc/musictotab/compute-phase4.env\n: >\"$event_buffer\"\n\nrequire_root_config() {\n  local path=\"$1\" metadata\n  [ -f \"$path\" ] || { log \"Falta el runtime preparado: $path\"; return 1; }\n  metadata=\"$(stat -c '%u:%g:%a' \"$path\")\"\n  case \"$metadata\" in\n    0:0:600|0:0:400) ;;\n    *) log \"Permisos inseguros en $path ($metadata)\"; return 1 ;;\n  esac\n}\n\nrequire_root_config \"$runtime_env\"\nrequire_root_config \"$compute_env\"\n# shellcheck disable=SC1090\nsource \"$runtime_env\"\n# shellcheck disable=SC1090\nsource \"$compute_env\"\nexport MTT_BOOT_COMPUTE_TOKEN MTT_RUNTIME_VERSION MTT_BOOT_EVENT_BUFFER=\"$event_buffer\"\nexport MTT_WORKER_IMAGE_ID MTT_MUSCRIPTOR_IMAGE_ID\nexport MTT_SEPARATION_IMAGE_ID MTT_MUSCRIPTOR_WORKER_IMAGE_ID\nexport MTT_MUSCRIPTOR_CONTAINER MTT_SEPARATION_CONTAINER\nexport MTT_MUSCRIPTOR_WORKER_CONTAINER\n\nrecord_event() { printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"${3:-}\" >>\"$event_buffer\"; }\nentered=\"$(systemctl show walinuxagent.service --property=ActiveEnterTimestamp --value 2>/dev/null || true)\"\nif [ -n \"$entered\" ] && [ \"$entered\" != \"n/a\" ]; then\n  record_event guest_agent_ready \"$(date --date=\"$entered\" --iso-8601=seconds)\" walinuxagent.service\nfi\ninstall -d -m 0750 /var/lib/musictotab\nmountpoint -q /var/lib/musictotab || timeout 30s mount /var/lib/musictotab\nrecord_event data_disk_mounted \"$(date --iso-8601=seconds)\" var-lib-musictotab.mount\n\nwait_nvidia() {\n  for attempt in $(seq 1 30); do\n    if timeout 5s nvidia-smi >/dev/null 2>&1; then\n      record_event nvidia_ready \"$(date --iso-8601=seconds)\" nvidia-smi\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || return 1\n    sleep 5\n  done\n}\nwait_docker() {\n  timeout 30s systemctl start containerd.service\n  timeout 30s systemctl start docker.service\n  for attempt in $(seq 1 30); do\n    if timeout 5s docker info >/dev/null 2>&1; then\n      record_event docker_ready \"$(date --iso-8601=seconds)\" docker.service\n      return 0\n    fi\n    [ \"$attempt\" -lt 30 ] || return 1\n    sleep 5\n  done\n}\nwait_nvidia & nvidia_pid=$!\nwait_docker & docker_pid=$!\nwait \"$nvidia_pid\"\nwait \"$docker_pid\"\nexec python3 /usr/local/lib/musictotab/gpu_phase2_supervisor.py\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-start-phase4\n\ncat >/usr/local/sbin/musictotab-gpu-prepare-phase4 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n[ \"$(id -u)\" -eq 0 ] || { echo \"La preparación requiere root\" >&2; exit 1; }\n\n# Conserva íntegramente phase2 como rollback y reutiliza sus secretos y configuración.\n/usr/local/sbin/musictotab-gpu-prepare-phase2\n# shellcheck disable=SC1091\nsource /etc/musictotab/runtime-phase2.env\nprepare_dir=\"$(mktemp -d /etc/musictotab/.phase4-prepare.XXXXXX)\"\ncleanup() { rm -rf -- \"$prepare_dir\"; }\ntrap cleanup EXIT\numask 077\n\nacr_token=\"$(az acr login --name '__ACR_NAME__' --expose-token --query accessToken -o tsv)\"\nprintf '%s' \"$acr_token\" | docker login '__ACR_SERVER__' \\\n  --username 00000000-0000-0000-0000-000000000000 --password-stdin >/dev/null\ndocker pull '__SEPARATION_IMAGE__'\ndocker pull '__MUSCRIPTOR_WORKER_IMAGE__'\nseparation_image_id=\"$(docker image inspect --format '{{.Id}}' '__SEPARATION_IMAGE__')\"\nmuscriptor_worker_image_id=\"$(docker image inspect --format '{{.Id}}' '__MUSCRIPTOR_WORKER_IMAGE__')\"\nfor image_id in \"$separation_image_id\" \"$muscriptor_worker_image_id\"; do\n  [[ \"$image_id\" == sha256:* ]] || { echo \"Checksum de imagen phase4 inválido\" >&2; exit 1; }\ndone\ndocker logout '__ACR_SERVER__' >/dev/null 2>&1 || true\n[ ! -f /root/.docker/config.json ] || chmod 0600 /root/.docker/config.json\n\nprepare_env() {\n  local source=\"$1\" destination=\"$2\"\n  grep -vE '^MTT_WORKER_CAPABILITY_PROBE_ENABLED=' \"$source\" >\"$destination\"\n  printf 'MTT_WORKER_CAPABILITY_PROBE_ENABLED=false\\n' >>\"$destination\"\n}\nprepare_env /etc/musictotab/worker-phase2-separation.env \"$prepare_dir/separation.env\"\nprepare_env /etc/musictotab/worker-phase2-muscriptor-worker.env \"$prepare_dir/muscriptor-worker.env\"\n\ntimeout 90s systemctl stop musictotab-gpu-phase4.service >/dev/null 2>&1 || true\ntimeout 90s docker rm -f \\\n  mtt-worker-separation-phase4 \\\n  mtt-worker-muscriptor-bridge-phase4 >/dev/null 2>&1 || true\n\ncreate_worker() {\n  local name=\"$1\" env_file=\"$2\" image_ref=\"$3\" image_id=\"$4\" gpu=\"$5\"\n  local args=(create --name \"$name\" --label com.musictotab.runtime=split-images-phase4 \\\n    --network musictotab --env-file \"$env_file\" --restart no)\n  [ \"$gpu\" = true ] && args+=(--gpus all)\n  args+=(\"$image_ref\")\n  docker \"${args[@]}\" >/dev/null\n  [ \"$(docker container inspect --format '{{.Image}}' \"$name\")\" = \"$image_id\" ]\n}\ncreate_worker mtt-worker-separation-phase4 \"$prepare_dir/separation.env\" \\\n  '__SEPARATION_IMAGE__' \"$separation_image_id\" true\ncreate_worker mtt-worker-muscriptor-bridge-phase4 \"$prepare_dir/muscriptor-worker.env\" \\\n  '__MUSCRIPTOR_WORKER_IMAGE__' \"$muscriptor_worker_image_id\" false\n\n{\n  printf 'MTT_RUNTIME_VERSION=%q\\n' split-images-phase4\n  printf 'MTT_RUNTIME_PREPARED_AT=%q\\n' \"$(date --iso-8601=seconds)\"\n  # Compatibilidad del supervisor; las comprobaciones efectivas usan los dos IDs específicos.\n  printf 'MTT_WORKER_IMAGE_ID=%q\\n' \"$separation_image_id\"\n  printf 'MTT_SEPARATION_IMAGE_ID=%q\\n' \"$separation_image_id\"\n  printf 'MTT_MUSCRIPTOR_WORKER_IMAGE_ID=%q\\n' \"$muscriptor_worker_image_id\"\n  printf 'MTT_MUSCRIPTOR_IMAGE_ID=%q\\n' \"$MTT_MUSCRIPTOR_IMAGE_ID\"\n  printf 'MTT_MUSCRIPTOR_CONTAINER=%q\\n' \"$MTT_MUSCRIPTOR_CONTAINER\"\n  printf 'MTT_SEPARATION_CONTAINER=%q\\n' mtt-worker-separation-phase4\n  printf 'MTT_MUSCRIPTOR_WORKER_CONTAINER=%q\\n' mtt-worker-muscriptor-bridge-phase4\n} >\"$prepare_dir/runtime.env\"\n\ninstall -o root -g root -m 0600 \"$prepare_dir/runtime.env\" /etc/musictotab/runtime-phase4.env\ninstall -o root -g root -m 0600 /etc/musictotab/compute-phase2.env /etc/musictotab/compute-phase4.env\nfor env_name in separation muscriptor-worker; do\n  install -o root -g root -m 0600 \"$prepare_dir/$env_name.env\" \"/etc/musictotab/worker-phase4-$env_name.env\"\ndone\nsystemctl disable musictotab-gpu-phase1.service musictotab-gpu-phase2.service >/dev/null 2>&1 || true\nsystemctl enable musictotab-gpu-phase4.service >/dev/null\necho \"Runtime split-images-phase4 preparado; no se ha arrancado ningún motor\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-prepare-phase4\n\ncat >/usr/local/sbin/musictotab-gpu-rollback-phase2 <<'SCRIPT'\n#!/usr/bin/env bash\nset -euo pipefail\n[ \"$(id -u)\" -eq 0 ] || { echo \"El rollback requiere root\" >&2; exit 1; }\nsystemctl disable --now musictotab-gpu-phase4.service >/dev/null 2>&1 || true\ntest -f /etc/musictotab/runtime-phase2.env\nsystemctl enable musictotab-gpu-phase2.service >/dev/null\nsystemctl start musictotab-gpu-phase2.service\necho \"Rollback a selective-phase2 completado\"\nSCRIPT\nchmod 0750 /usr/local/sbin/musictotab-gpu-rollback-phase2\n\ncat >/etc/systemd/system/musictotab-gpu-phase4.service <<'UNIT'\n[Unit]\nDescription=MusicToTab split-image GPU runtime supervisor (phase 4)\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/musictotab-gpu-start-phase4\nExecStop=-/usr/bin/docker stop -t 15 mtt-worker-separation-phase4 mtt-worker-muscriptor-bridge-phase4 mtt-muscriptor-prepared\nRestart=on-failure\nRestartSec=2\nTimeoutStartSec=300\nTimeoutStopSec=90\n\n[Install]\nWantedBy=multi-user.target\nUNIT\n\nsystemctl daemon-reload\n# No se habilita hasta ejecutar correctamente musictotab-gpu-prepare-phase1. Así, una VM recién\n# creada nunca anuncia un runtime que aún no tiene secretos, imágenes y contenedores validados.\necho \"Host phase1/phase2/phase4 instalado; ejecute /usr/local/sbin/musictotab-gpu-prepare-phase4 durante el despliegue\"\n",
+            "bootstrap01": "[replace(variables('bootstrapSource'), '__KEY_VAULT_NAME__', variables('keyVaultName'))]",
+            "bootstrap02": "[replace(variables('bootstrap01'), '__WEB_URL__', variables('webUrl'))]",
+            "bootstrap03": "[replace(variables('bootstrap02'), '__STORAGE_URL__', format('https://{0}.blob.{1}', variables('artifactStorageName'), environment().suffixes.storage))]",
+            "bootstrap04": "[replace(variables('bootstrap03'), '__FUNCTION_URL__', variables('functionUrl'))]",
+            "bootstrap05": "[replace(variables('bootstrap04'), '__API_URL__', variables('apiUrl'))]",
+            "bootstrap06": "[replace(variables('bootstrap05'), '__ACR_NAME__', variables('acrName'))]",
+            "bootstrap07": "[replace(variables('bootstrap06'), '__ACR_SERVER__', variables('acrServer'))]",
+            "bootstrap08": "[replace(variables('bootstrap07'), '__MUSCRIPTOR_IMAGE__', variables('muscriptorImage'))]",
+            "bootstrap09": "[replace(variables('bootstrap08'), '__WORKER_IMAGE__', variables('workerImage'))]",
+            "bootstrap10": "[replace(variables('bootstrap09'), '__SEPARATION_IMAGE__', variables('separationImage'))]",
+            "bootstrapFinal": "[replace(variables('bootstrap10'), '__MUSCRIPTOR_WORKER_IMAGE__', variables('muscriptorWorkerImage'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.OperationalInsights/workspaces",
+              "apiVersion": "2023-09-01",
+              "name": "log-musictotab",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "retentionInDays": 30,
+                "sku": {
+                  "name": "PerGB2018"
+                },
+                "workspaceCapping": {
+                  "dailyQuotaGb": 1
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Insights/components",
+              "apiVersion": "2020-02-02",
+              "name": "appi-musictotab",
+              "location": "[parameters('location')]",
+              "kind": "web",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "Application_Type": "web",
+                "WorkspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', 'log-musictotab')]",
+                "DisableIpMasking": false,
+                "IngestionMode": "LogAnalytics",
+                "RetentionInDays": 30
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.OperationalInsights/workspaces', 'log-musictotab')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[variables('artifactStorageName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "kind": "StorageV2",
+              "properties": {
+                "accessTier": "Hot",
+                "allowBlobPublicAccess": false,
+                "allowSharedKeyAccess": true,
+                "defaultToOAuthAuthentication": true,
+                "minimumTlsVersion": "TLS1_2",
+                "publicNetworkAccess": "Enabled",
+                "supportsHttpsTrafficOnly": true
+              }
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}', variables('artifactStorageName'), 'default')]",
+              "properties": {
+                "cors": {
+                  "corsRules": [
+                    {
+                      "allowedHeaders": [
+                        "*"
+                      ],
+                      "allowedMethods": [
+                        "GET",
+                        "HEAD",
+                        "PUT"
+                      ],
+                      "allowedOrigins": [
+                        "[variables('webUrl')]"
+                      ],
+                      "exposedHeaders": [
+                        "*"
+                      ],
+                      "maxAgeInSeconds": 3600
+                    }
+                  ]
+                },
+                "deleteRetentionPolicy": {
+                  "enabled": true,
+                  "days": 7
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/{1}/{2}', variables('artifactStorageName'), 'default', 'mtt-artifacts')]",
+              "properties": {
+                "publicAccess": "None"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts/blobServices', variables('artifactStorageName'), 'default')]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults",
+              "apiVersion": "2023-07-01",
+              "name": "[variables('keyVaultName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "enableRbacAuthorization": true,
+                "enableSoftDelete": true,
+                "publicNetworkAccess": "Enabled",
+                "sku": {
+                  "family": "A",
+                  "name": "standard"
+                },
+                "softDeleteRetentionInDays": 7,
+                "tenantId": "[tenant().tenantId]"
+              }
+            },
+            {
+              "type": "Microsoft.ContainerRegistry/registries",
+              "apiVersion": "2023-07-01",
+              "name": "[variables('acrName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "sku": {
+                "name": "Basic"
+              },
+              "properties": {
+                "adminUserEnabled": false,
+                "dataEndpointEnabled": false,
+                "publicNetworkAccess": "Enabled"
+              }
+            },
+            {
+              "type": "Microsoft.DBforPostgreSQL/flexibleServers",
+              "apiVersion": "2024-08-01",
+              "name": "[variables('postgresName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "sku": {
+                "name": "Standard_B1ms",
+                "tier": "Burstable"
+              },
+              "properties": {
+                "administratorLogin": "mttadmin",
+                "administratorLoginPassword": "[parameters('postgresqlAdminPassword')]",
+                "authConfig": {
+                  "activeDirectoryAuth": "Disabled",
+                  "passwordAuth": "Enabled"
+                },
+                "backup": {
+                  "backupRetentionDays": 7,
+                  "geoRedundantBackup": "Disabled"
+                },
+                "createMode": "Create",
+                "highAvailability": {
+                  "mode": "Disabled"
+                },
+                "network": {
+                  "publicNetworkAccess": "Enabled"
+                },
+                "storage": {
+                  "autoGrow": "Enabled",
+                  "storageSizeGB": 32
+                },
+                "version": "16"
+              }
+            },
+            {
+              "type": "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+              "apiVersion": "2024-08-01",
+              "name": "[format('{0}/{1}', variables('postgresName'), 'mtt')]",
+              "properties": {
+                "charset": "UTF8",
+                "collation": "en_US.utf8"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+              "apiVersion": "2024-08-01",
+              "name": "[format('{0}/{1}', variables('postgresName'), 'AllowAzureServices')]",
+              "properties": {
+                "startIpAddress": "0.0.0.0",
+                "endIpAddress": "0.0.0.0"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', variables('keyVaultName'), 'database-url')]",
+              "properties": {
+                "value": "[format('postgresql+asyncpg://mttadmin:{0}@{1}:5432/mtt?ssl=require', uriComponent(parameters('postgresqlAdminPassword')), reference(resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName')), '2024-08-01').fullyQualifiedDomainName)]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+                "[resourceId('Microsoft.DBforPostgreSQL/flexibleServers', variables('postgresName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', variables('keyVaultName'), 'jwt-secret')]",
+              "properties": {
+                "value": "[parameters('jwtSecret')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', variables('keyVaultName'), 'compute-control-token')]",
+              "properties": {
+                "value": "[parameters('computeControlToken')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', variables('keyVaultName'), 'huggingface-token')]",
+              "properties": {
+                "value": "[parameters('huggingFaceToken')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/serverfarms",
+              "apiVersion": "2023-12-01",
+              "name": "asp-musictotab",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "kind": "linux",
+              "sku": {
+                "capacity": 1,
+                "name": "B1",
+                "size": "B1",
+                "tier": "Basic"
+              },
+              "properties": {
+                "reserved": true
+              }
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "[variables('apiAppName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "kind": "app,linux,container",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "clientAffinityEnabled": false,
+                "httpsOnly": true,
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]",
+                "siteConfig": {
+                  "acrUseManagedIdentityCreds": true,
+                  "alwaysOn": true,
+                  "appSettings": [
+                    {
+                      "name": "APPLICATIONINSIGHTS_CONNECTION_STRING",
+                      "value": "[reference(resourceId('Microsoft.Insights/components', 'appi-musictotab'), '2020-02-02').ConnectionString]"
+                    },
+                    {
+                      "name": "DOCKER_REGISTRY_SERVER_URL",
+                      "value": "[format('https://{0}', variables('acrServer'))]"
+                    },
+                    {
+                      "name": "PORT",
+                      "value": "8000"
+                    },
+                    {
+                      "name": "WEBSITES_CONTAINER_START_TIME_LIMIT",
+                      "value": "1800"
+                    },
+                    {
+                      "name": "WEBSITES_ENABLE_APP_SERVICE_STORAGE",
+                      "value": "false"
+                    },
+                    {
+                      "name": "WEBSITES_PORT",
+                      "value": "8000"
+                    },
+                    {
+                      "name": "MTT_ENVIRONMENT",
+                      "value": "production"
+                    },
+                    {
+                      "name": "MTT_DATABASE_URL",
+                      "value": "[format('@Microsoft.KeyVault(SecretUri=https://{0}.vault.azure.net/secrets/{1})', variables('keyVaultName'), 'database-url')]"
+                    },
+                    {
+                      "name": "MTT_QUEUE_BACKEND",
+                      "value": "database"
+                    },
+                    {
+                      "name": "MTT_JWT_SECRET",
+                      "value": "[format('@Microsoft.KeyVault(SecretUri=https://{0}.vault.azure.net/secrets/{1})', variables('keyVaultName'), 'jwt-secret')]"
+                    },
+                    {
+                      "name": "MTT_AUTH_DISABLED",
+                      "value": "false"
+                    },
+                    {
+                      "name": "MTT_GOOGLE_CLIENT_ID",
+                      "value": "[parameters('googleClientId')]"
+                    },
+                    {
+                      "name": "MTT_COOKIE_SECURE",
+                      "value": "true"
+                    },
+                    {
+                      "name": "MTT_CORS_ORIGINS",
+                      "value": "[format('[\"{0}\"]', variables('webUrl'))]"
+                    },
+                    {
+                      "name": "MTT_STORAGE_BACKEND",
+                      "value": "azure_blob"
+                    },
+                    {
+                      "name": "MTT_AZURE_STORAGE_ACCOUNT_URL",
+                      "value": "[format('https://{0}.blob.{1}', variables('artifactStorageName'), environment().suffixes.storage)]"
+                    },
+                    {
+                      "name": "MTT_AZURE_STORAGE_CONTAINER",
+                      "value": "mtt-artifacts"
+                    },
+                    {
+                      "name": "MTT_RETENTION_DERIVED_DAYS",
+                      "value": "30"
+                    },
+                    {
+                      "name": "MTT_QUALITY_PROFILE_ENABLED",
+                      "value": "true"
+                    },
+                    {
+                      "name": "MTT_DEFAULT_SEPARATION_PROFILE",
+                      "value": "quality"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_BACKEND",
+                      "value": "cuda"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_CONTROL_BACKEND",
+                      "value": "webhook"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_CONTROL_URL",
+                      "value": "[format('{0}/api/activate', variables('functionUrl'))]"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_CONTROL_TOKEN",
+                      "value": "[format('@Microsoft.KeyVault(SecretUri=https://{0}.vault.azure.net/secrets/{1})', variables('keyVaultName'), 'compute-control-token')]"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_IDLE_SECONDS",
+                      "value": "300"
+                    },
+                    {
+                      "name": "MTT_MUSCRIPTOR_ENABLED",
+                      "value": "true"
+                    },
+                    {
+                      "name": "MTT_MUSCRIPTOR_BASE_URL",
+                      "value": "http://127.0.0.1:8222"
+                    },
+                    {
+                      "name": "MTT_MUSCRIPTOR_DEVICE",
+                      "value": "cuda"
+                    }
+                  ],
+                  "ftpsState": "Disabled",
+                  "healthCheckPath": "/healthz",
+                  "http20Enabled": true,
+                  "linuxFxVersion": "[format('DOCKER|{0}', variables('apiImage'))]",
+                  "minTlsVersion": "1.2",
+                  "numberOfWorkers": 1
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Insights/components', 'appi-musictotab')]",
+                "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]",
+                "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('artifactStorageName'), 'default', 'mtt-artifacts')]",
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]",
+                "[resourceId('Microsoft.KeyVault/vaults/secrets', variables('keyVaultName'), 'compute-control-token')]",
+                "[resourceId('Microsoft.KeyVault/vaults/secrets', variables('keyVaultName'), 'database-url')]",
+                "[resourceId('Microsoft.KeyVault/vaults/secrets', variables('keyVaultName'), 'jwt-secret')]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "[variables('webAppName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "kind": "app,linux,container",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "clientAffinityEnabled": false,
+                "httpsOnly": true,
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]",
+                "siteConfig": {
+                  "acrUseManagedIdentityCreds": true,
+                  "alwaysOn": true,
+                  "appSettings": [
+                    {
+                      "name": "APPLICATIONINSIGHTS_CONNECTION_STRING",
+                      "value": "[reference(resourceId('Microsoft.Insights/components', 'appi-musictotab'), '2020-02-02').ConnectionString]"
+                    },
+                    {
+                      "name": "DOCKER_REGISTRY_SERVER_URL",
+                      "value": "[format('https://{0}', variables('acrServer'))]"
+                    },
+                    {
+                      "name": "PORT",
+                      "value": "3000"
+                    },
+                    {
+                      "name": "WEBSITES_ENABLE_APP_SERVICE_STORAGE",
+                      "value": "false"
+                    },
+                    {
+                      "name": "WEBSITES_PORT",
+                      "value": "3000"
+                    }
+                  ],
+                  "ftpsState": "Disabled",
+                  "healthCheckPath": "/",
+                  "http20Enabled": true,
+                  "linuxFxVersion": "[format('DOCKER|{0}', variables('webImage'))]",
+                  "minTlsVersion": "1.2"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Insights/components', 'appi-musictotab')]",
+                "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2023-12-01",
+              "name": "[variables('functionAppName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "kind": "app,linux,container",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "httpsOnly": true,
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]",
+                "siteConfig": {
+                  "acrUseManagedIdentityCreds": true,
+                  "appSettings": [
+                    {
+                      "name": "DOCKER_REGISTRY_SERVER_URL",
+                      "value": "[format('https://{0}', variables('acrServer'))]"
+                    },
+                    {
+                      "name": "PORT",
+                      "value": "8080"
+                    },
+                    {
+                      "name": "WEBSITES_CONTAINER_START_TIME_LIMIT",
+                      "value": "600"
+                    },
+                    {
+                      "name": "WEBSITES_ENABLE_APP_SERVICE_STORAGE",
+                      "value": "false"
+                    },
+                    {
+                      "name": "WEBSITES_PORT",
+                      "value": "8080"
+                    },
+                    {
+                      "name": "APPLICATIONINSIGHTS_CONNECTION_STRING",
+                      "value": "[reference(resourceId('Microsoft.Insights/components', 'appi-musictotab'), '2020-02-02').ConnectionString]"
+                    },
+                    {
+                      "name": "AZURE_SUBSCRIPTION_ID",
+                      "value": "[subscription().subscriptionId]"
+                    },
+                    {
+                      "name": "MTT_GPU_RESOURCE_GROUP",
+                      "value": "[resourceGroup().name]"
+                    },
+                    {
+                      "name": "MTT_GPU_VM_NAME",
+                      "value": "[variables('gpuVmName')]"
+                    },
+                    {
+                      "name": "MTT_API_COMPUTE_DEMAND_URL",
+                      "value": "[format('{0}/v1/system/compute-demand', variables('apiUrl'))]"
+                    },
+                    {
+                      "name": "MTT_API_COMPUTE_STATUS_URL",
+                      "value": "[format('{0}/v1/system/compute-status', variables('apiUrl'))]"
+                    },
+                    {
+                      "name": "MTT_COMPUTE_CONTROL_TOKEN",
+                      "value": "[format('@Microsoft.KeyVault(SecretUri=https://{0}.vault.azure.net/secrets/{1})', variables('keyVaultName'), 'compute-control-token')]"
+                    },
+                    {
+                      "name": "MTT_RECONCILE_INTERVAL_SECONDS",
+                      "value": "15"
+                    }
+                  ],
+                  "alwaysOn": true,
+                  "ftpsState": "Disabled",
+                  "healthCheckPath": "/healthz",
+                  "http20Enabled": true,
+                  "linuxFxVersion": "[format('DOCKER|{0}', variables('controllerImage'))]",
+                  "minTlsVersion": "1.2"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Insights/components', 'appi-musictotab')]",
+                "[resourceId('Microsoft.Web/serverfarms', 'asp-musictotab')]",
+                "[resourceId('Microsoft.KeyVault/vaults/secrets', variables('keyVaultName'), 'compute-control-token')]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "nsg-musictotab-gpu",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "securityRules": []
+              }
+            },
+            {
+              "type": "Microsoft.Network/virtualNetworks",
+              "apiVersion": "2024-05-01",
+              "name": "vnet-musictotab",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "addressSpace": {
+                  "addressPrefixes": [
+                    "10.42.0.0/16"
+                  ]
+                },
+                "subnets": [
+                  {
+                    "name": "snet-gpu",
+                    "properties": {
+                      "addressPrefix": "10.42.1.0/24",
+                      "networkSecurityGroup": {
+                        "id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-musictotab-gpu')]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', 'nsg-musictotab-gpu')]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Network/publicIPAddresses",
+              "apiVersion": "2024-05-01",
+              "name": "pip-musictotab-gpu",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "publicIPAllocationMethod": "Static"
+              }
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Network/networkInterfaces",
+              "apiVersion": "2024-05-01",
+              "name": "nic-musictotab-gpu",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "properties": {
+                "enableAcceleratedNetworking": true,
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig1",
+                    "properties": {
+                      "privateIPAllocationMethod": "Dynamic",
+                      "publicIPAddress": {
+                        "id": "[resourceId('Microsoft.Network/publicIPAddresses', 'pip-musictotab-gpu')]"
+                      },
+                      "subnet": {
+                        "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-musictotab', 'snet-gpu')]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/publicIPAddresses', 'pip-musictotab-gpu')]",
+                "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-musictotab')]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Compute/disks",
+              "apiVersion": "2024-03-02",
+              "name": "disk-musictotab-gpu-runtime-pv2",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "sku": {
+                "name": "PremiumV2_LRS"
+              },
+              "properties": {
+                "creationData": {
+                  "createOption": "Empty"
+                },
+                "diskSizeGB": 128,
+                "diskIOPSReadWrite": 3000,
+                "diskMBpsReadWrite": 125
+              }
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Compute/virtualMachines",
+              "apiVersion": "2024-07-01",
+              "name": "[variables('gpuVmName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('commonTags')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "diagnosticsProfile": {
+                  "bootDiagnostics": {
+                    "enabled": true
+                  }
+                },
+                "hardwareProfile": {
+                  "vmSize": "Standard_NC4as_T4_v3"
+                },
+                "networkProfile": {
+                  "networkInterfaces": [
+                    {
+                      "id": "[resourceId('Microsoft.Network/networkInterfaces', 'nic-musictotab-gpu')]",
+                      "properties": {
+                        "primary": true
+                      }
+                    }
+                  ]
+                },
+                "osProfile": "[shallowMerge(createArray(createObject('adminUsername', parameters('gpuAdminUsername'), 'computerName', 'mtt-gpu'), if(not(variables('usePreparedGpuImage')), createObject('customData', base64(variables('bootstrapFinal'))), createObject()), createObject('linuxConfiguration', createObject('disablePasswordAuthentication', true(), 'provisionVMAgent', true(), 'ssh', createObject('publicKeys', createArray(createObject('keyData', parameters('sshPublicKey'), 'path', format('/home/{0}/.ssh/authorized_keys', parameters('gpuAdminUsername')))))))))]",
+                "storageProfile": {
+                  "imageReference": "[if(variables('usePreparedGpuImage'), createObject('id', parameters('gpuImageId')), createObject('offer', 'ubuntu-hpc', 'publisher', 'microsoft-dsvm', 'sku', '2204-v100', 'version', '22.04.2026080301'))]",
+                  "osDisk": {
+                    "caching": "ReadWrite",
+                    "createOption": "FromImage",
+                    "diskSizeGB": 64,
+                    "managedDisk": {
+                      "storageAccountType": "Premium_LRS"
+                    }
+                  },
+                  "dataDisks": [
+                    {
+                      "caching": "None",
+                      "createOption": "Attach",
+                      "deleteOption": "Detach",
+                      "lun": 0,
+                      "managedDisk": {
+                        "id": "[resourceId('Microsoft.Compute/disks', 'disk-musictotab-gpu-runtime-pv2')]"
+                      },
+                      "name": "disk-musictotab-gpu-runtime-pv2"
+                    }
+                  ]
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]",
+                "[resourceId('Microsoft.Compute/disks', 'disk-musictotab-gpu-runtime-pv2')]",
+                "[resourceId('Microsoft.Network/networkInterfaces', 'nic-musictotab-gpu')]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+                "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleDefinitions",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, 'musictotab-gpu-power-operator')]",
+              "properties": {
+                "assignableScopes": [
+                  "[resourceGroup().id]"
+                ],
+                "description": "Permite a la Function de MusicToTab leer, arrancar y desasignar sólo la VM GPU.",
+                "permissions": [
+                  {
+                    "actions": [
+                      "Microsoft.Compute/virtualMachines/read",
+                      "Microsoft.Compute/virtualMachines/instanceView/read",
+                      "Microsoft.Compute/virtualMachines/start/action",
+                      "Microsoft.Compute/virtualMachines/deallocate/action"
+                    ],
+                    "dataActions": [],
+                    "notActions": [],
+                    "notDataActions": []
+                  }
+                ],
+                "roleName": "MusicToTab GPU Power Operator",
+                "type": "CustomRole"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName')), resourceId('Microsoft.Web/sites', variables('apiAppName')), variables('storageBlobDataContributorRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('apiAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('storageBlobDataContributorRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('apiAppName'))]",
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), resourceId('Microsoft.Web/sites', variables('apiAppName')), variables('keyVaultSecretsUserRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('apiAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('keyVaultSecretsUserRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('apiAppName'))]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', variables('acrName')), resourceId('Microsoft.Web/sites', variables('apiAppName')), variables('acrPullRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('apiAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('acrPullRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('apiAppName'))]",
+                "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', variables('acrName')), resourceId('Microsoft.Web/sites', variables('webAppName')), variables('acrPullRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('webAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('acrPullRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]",
+                "[resourceId('Microsoft.Web/sites', variables('webAppName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', variables('acrName')), resourceId('Microsoft.Web/sites', variables('functionAppName')), variables('acrPullRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('functionAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('acrPullRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('functionAppName'))]",
+                "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), resourceId('Microsoft.Web/sites', variables('functionAppName')), variables('keyVaultSecretsUserRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('functionAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('keyVaultSecretsUserRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('functionAppName'))]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName')), resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), variables('storageBlobDataContributorRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), '2024-07-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('storageBlobDataContributorRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('artifactStorageName'))]",
+                "[resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), variables('keyVaultSecretsUserRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), '2024-07-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('keyVaultSecretsUserRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName'))]",
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', variables('acrName')), resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), variables('acrPullRoleId'))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), '2024-07-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('acrPullRoleId')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName'))]",
+                "[resourceId('Microsoft.ContainerRegistry/registries', variables('acrName'))]"
+              ]
+            },
+            {
+              "condition": "[parameters('deployGpuVm')]",
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName'))]",
+              "name": "[guid(resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName')), resourceId('Microsoft.Web/sites', variables('functionAppName')), resourceId('Microsoft.Authorization/roleDefinitions', guid(resourceGroup().id, 'musictotab-gpu-power-operator')))]",
+              "properties": {
+                "principalId": "[reference(resourceId('Microsoft.Web/sites', variables('functionAppName')), '2023-12-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', guid(resourceGroup().id, 'musictotab-gpu-power-operator'))]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', variables('functionAppName'))]",
+                "[resourceId('Microsoft.Compute/virtualMachines', variables('gpuVmName'))]",
+                "[resourceId('Microsoft.Authorization/roleDefinitions', guid(resourceGroup().id, 'musictotab-gpu-power-operator'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceNames": {
+              "type": "object",
+              "value": {
+                "apiApp": "[variables('apiAppName')]",
+                "appServicePlan": "asp-musictotab",
+                "artifactStorage": "[variables('artifactStorageName')]",
+                "containerRegistry": "[variables('acrName')]",
+                "functionApp": "[variables('functionAppName')]",
+                "gpuVm": "[if(parameters('deployGpuVm'), variables('gpuVmName'), '')]",
+                "keyVault": "[variables('keyVaultName')]",
+                "postgres": "[variables('postgresName')]",
+                "webApp": "[variables('webAppName')]"
+              }
+            },
+            "urls": {
+              "type": "object",
+              "value": {
+                "api": "[variables('apiUrl')]",
+                "computeController": "[format('{0}/api/activate', variables('functionUrl'))]",
+                "web": "[variables('webUrl')]"
+              }
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', variables('resourceGroupName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "resourceGroupName": {
+      "type": "string",
+      "value": "[variables('resourceGroupName')]"
+    },
+    "location": {
+      "type": "string",
+      "value": "[parameters('location')]"
+    },
+    "platform": {
+      "type": "object",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, variables('resourceGroupName')), 'Microsoft.Resources/deployments', 'musictotab-platform'), '2025-04-01').outputs]"
+    }
+  }
+}

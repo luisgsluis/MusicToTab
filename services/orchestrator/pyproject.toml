@@ -1,0 +1,32 @@
+[project]
+name = "mtt-orchestrator"
+version = "0.1.0"
+description = "Orquestador de la canalización: máquina de estados, reintentos, idempotencia y worker arq"
+requires-python = ">=3.12"
+dependencies = [
+    "arq>=0.26",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "mtt-core",
+    "mtt-model-adapters",
+    "mtt-notation-engine",
+    "mtt-music-schema",
+    "mtt-observability",
+    "numpy>=1.26",
+    "soundfile>=0.12.1",
+    "uvicorn>=0.32",
+]
+
+[tool.uv.sources]
+mtt-core = { workspace = true }
+mtt-model-adapters = { workspace = true }
+mtt-notation-engine = { workspace = true }
+mtt-music-schema = { workspace = true }
+mtt-observability = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mtt_orchestrator"]

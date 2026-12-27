@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Plan de mejora de MusicToTab</title>
+  <style>
+    :root {
+      --ink:#172033; --muted:#5d6876; --paper:#f7f8f5; --surface:#fff;
+      --line:#d9dfdc; --navy:#173d5b; --teal:#0b6b61; --teal-dark:#084c47;
+      --teal-soft:#def1ec; --blue-soft:#e8f0f8; --amber:#9a5907; --amber-soft:#fff0d6;
+      --red:#a73535; --red-soft:#fde9e7; --green:#2f7048; --green-soft:#e5f2e8;
+      --violet:#65538c; --violet-soft:#eeeafb; --shadow:0 18px 48px rgba(24,47,58,.08);
+    }
+    *{box-sizing:border-box} html{scroll-behavior:smooth} body{margin:0;color:var(--ink);background:linear-gradient(180deg,#eef5f2 0,#f8f7f3 34rem);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}
+    a{color:var(--teal-dark);text-underline-offset:3px} :focus-visible{outline:3px solid rgba(11,107,97,.35);outline-offset:3px}
+    .shell{width:min(1320px,calc(100% - 32px));margin:auto;padding:22px 0 70px}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:5px 2px 20px;color:var(--muted);font-size:.84rem}.topbar strong{color:var(--teal-dark);letter-spacing:.08em;text-transform:uppercase}
+    .top-actions{display:flex;gap:8px;align-items:center}.button{display:inline-block;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);padding:8px 13px;font:inherit;font-weight:750;text-decoration:none;cursor:pointer}
+    .hero{position:relative;overflow:hidden;border-radius:28px;padding:clamp(32px,6vw,70px);color:#fff;background:linear-gradient(130deg,#173d5b 0,#0a5e5b 58%,#5a8c70 100%);box-shadow:var(--shadow)}
+    .hero:after{content:"";position:absolute;width:420px;height:420px;right:-170px;top:-220px;border:1px solid rgba(255,255,255,.2);border-radius:50%;box-shadow:0 0 0 55px rgba(255,255,255,.04),0 0 0 110px rgba(255,255,255,.025)}
+    .eyebrow{display:flex;align-items:center;gap:9px;margin:0 0 16px;color:#d8f3ec;font-size:.78rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase}.eyebrow:before{content:"";width:29px;height:2px;background:currentColor}
+    h1,h2,h3,h4{line-height:1.18;letter-spacing:-.025em} h1{max-width:950px;margin:0;font-size:clamp(2.3rem,5vw,4.6rem)}
+    .hero .lede{max-width:920px;margin:21px 0 0;color:#e7f4f1;font-size:clamp(1rem,2vw,1.22rem)}.hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}.hero-meta span{padding:7px 11px;border:1px solid rgba(255,255,255,.24);border-radius:999px;background:rgba(255,255,255,.08);font-size:.8rem}
+    .layout{display:grid;grid-template-columns:246px minmax(0,1fr);gap:28px;margin-top:30px;align-items:start}.toc{position:sticky;top:16px;padding:19px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.86);backdrop-filter:blur(10px);box-shadow:0 8px 22px rgba(24,47,58,.05)}
+    .toc h2{margin:0 0 11px;color:var(--muted);font-size:.77rem;letter-spacing:.1em;text-transform:uppercase}.toc a{display:block;padding:7px 9px;border-radius:8px;color:var(--muted);font-size:.86rem;text-decoration:none}.toc a:hover{background:var(--teal-soft);color:var(--teal-dark)}
+    main{min-width:0}.section{margin-bottom:25px;padding:clamp(24px,4vw,42px);border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.94);box-shadow:0 12px 34px rgba(24,47,58,.05)}.section>h2{margin:0 0 9px;color:var(--navy);font-size:clamp(1.55rem,3vw,2.2rem)}.intro{max-width:900px;margin:0 0 23px;color:var(--muted)}
+    h3{margin:29px 0 10px;color:var(--teal-dark);font-size:1.18rem} h4{margin:0 0 7px;font-size:1rem} p{margin:9px 0} ul,ol{padding-left:1.25rem} li+li{margin-top:6px}
+    code{padding:.08rem .33rem;border:1px solid #dce4e0;border-radius:5px;background:#f2f5f3;color:#274052;font-family:"Cascadia Code",Consolas,monospace;font-size:.84em;overflow-wrap:anywhere}
+    .callout{padding:18px 20px;border:1px solid #cfddea;border-radius:13px;background:var(--blue-soft)}.callout strong{color:var(--navy)}.callout.warning{border-color:#efcea0;background:var(--amber-soft)}.callout.warning strong{color:#714009}.callout.danger{border-color:#efc6c0;background:var(--red-soft)}.callout.danger strong{color:var(--red)}.callout.success{border-color:#c8e0cf;background:var(--green-soft)}.callout+.callout{margin-top:12px}
+    .summary-grid,.two-col,.three-col,.role-grid,.gate-grid{display:grid;gap:13px}.summary-grid{grid-template-columns:repeat(4,1fr);margin-top:19px}.two-col{grid-template-columns:1fr 1fr}.three-col{grid-template-columns:repeat(3,1fr)}.role-grid{grid-template-columns:repeat(3,1fr)}.gate-grid{grid-template-columns:repeat(2,1fr)}
+    .card{padding:18px;border:1px solid var(--line);border-radius:14px;background:#fbfdfc}.card h3,.card h4{margin-top:0}.card p:last-child,.card ul:last-child{margin-bottom:0}.metric{font-size:1.7rem;font-weight:850;color:var(--navy)}.metric-label{display:block;color:var(--muted);font-size:.82rem}
+    .pill{display:inline-block;padding:4px 8px;border-radius:7px;font-size:.7rem;font-weight:850;letter-spacing:.04em;white-space:nowrap}.p0{background:var(--red);color:#fff}.p1{background:#f1ca77;color:#623b03}.p2{background:#cfdeeb;color:var(--navy)}.new{background:var(--violet-soft);color:var(--violet)}.proposed{background:#edf0ef;color:#52605c}.reopen{background:var(--red-soft);color:#8d2d2d}.partial{background:var(--amber-soft);color:#78500f}.keep{background:var(--green-soft);color:#285e3c}
+    .table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:14px}table{width:100%;border-collapse:collapse;min-width:760px;background:#fff}th,td{padding:11px 13px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}th{background:#edf3f0;color:var(--navy);font-size:.76rem;letter-spacing:.045em;text-transform:uppercase}td{font-size:.88rem}tr:last-child td{border-bottom:0}.task-id{font-family:"Cascadia Code",Consolas,monospace;font-weight:800;color:var(--teal-dark);white-space:nowrap}.owner{white-space:nowrap;font-weight:750}.effort{white-space:nowrap;color:var(--muted)}
+    .legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.legend span{font-size:.79rem;color:var(--muted)}
+    .timeline{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin:20px 0 8px;min-width:850px}.week{padding:8px 3px;text-align:center;border-radius:7px;background:#eef2f0;color:var(--muted);font-size:.72rem;font-weight:750}.track{display:grid;grid-template-columns:130px repeat(12,1fr);gap:5px;align-items:center;min-width:980px;margin:6px 0}.track-name{font-size:.79rem;font-weight:800;color:var(--navy)}.slot{height:25px;border-radius:6px;background:#eef1ef}.slot.on{display:grid;place-items:center;background:var(--teal-soft);color:var(--teal-dark);font-size:.67rem;font-weight:800}.slot.gate{background:var(--amber-soft);color:var(--amber)}.timeline-scroll{overflow-x:auto;padding-bottom:7px}
+    .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:20px 0}.flow .node{position:relative;padding:16px;border:1px solid #bfd2cb;border-radius:13px;background:var(--teal-soft);text-align:center}.flow .node:not(:last-child):after{content:"→";position:absolute;right:-15px;top:50%;transform:translateY(-50%);z-index:2;color:var(--teal);font-size:1.2rem;font-weight:900}.node strong{display:block;color:var(--teal-dark);font-size:.9rem}.node small{display:block;margin-top:4px;color:var(--muted)}
+    .gate{padding:19px;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:13px;background:#fbfdfc}.gate h3{margin:0 0 7px;font-size:1.02rem}.gate ul{margin-bottom:0}.gate.stop{border-left-color:var(--red)}
+    .risk-high{color:var(--red);font-weight:800}.risk-med{color:var(--amber);font-weight:800}.risk-low{color:var(--green);font-weight:800}
+    .checklist{counter-reset:item;list-style:none;padding:0}.checklist li{position:relative;padding:13px 14px 13px 46px;border:1px solid var(--line);border-radius:11px;background:#fbfdfc}.checklist li:before{counter-increment:item;content:counter(item);position:absolute;left:13px;top:12px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--teal);color:#fff;font-size:.75rem;font-weight:850}.checklist li+li{margin-top:8px}
+    .closing{padding:24px;border-radius:15px;background:linear-gradient(135deg,var(--navy),var(--teal-dark));color:#fff}.closing h3{margin-top:0;color:#fff}.closing p{color:#dcece8}.small{color:var(--muted);font-size:.82rem}.mono{font-family:"Cascadia Code",Consolas,monospace}
+    @media(max-width:1000px){.layout{grid-template-columns:1fr}.toc{position:static;display:grid;grid-template-columns:repeat(2,1fr)}.toc h2{grid-column:1/-1}.summary-grid{grid-template-columns:repeat(2,1fr)}.role-grid,.three-col{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr}.flow .node:not(:last-child):after{content:"↓";right:50%;top:auto;bottom:-19px;transform:translateX(50%)}}
+    @media(max-width:650px){.shell{width:min(100% - 20px,1320px);padding-top:10px}.hero{border-radius:20px}.section{padding:21px}.summary-grid,.two-col,.three-col,.role-grid,.gate-grid,.toc{grid-template-columns:1fr}.topbar .secondary{display:none}.top-actions{flex-shrink:0}.hero-meta span{font-size:.74rem}.table-wrap{margin-left:-4px;margin-right:-4px}}
+    @media print{@page{size:A4;margin:13mm}body{background:#fff;font-size:10pt}.shell{width:100%;padding:0}.topbar,.toc,.button{display:none!important}.hero{box-shadow:none;break-after:page}.layout{display:block;margin:0}.section{box-shadow:none;margin:0 0 9mm;padding:8mm;break-inside:auto}.card,.callout,.gate,tr{break-inside:avoid}.summary-grid{grid-template-columns:repeat(4,1fr)}.role-grid,.three-col{grid-template-columns:repeat(3,1fr)}a{color:inherit;text-decoration:none}}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <strong>MusicToTab · plan de mejora</strong>
+      <span class="secondary">Documento de ejecución derivado del análisis crítico</span>
+      <div class="top-actions"><a class="button" href="AnalisisCriticoMusicToTab.html">Ver informe</a><button class="button" type="button" onclick="window.print()">Imprimir / PDF</button></div>
+    </div>
+
+    <header class="hero">
+      <p class="eyebrow">Plan de 12 semanas · versión 1.0</p>
+      <h1>De MVP funcional a beta musical verificable</h1>
+      <p class="lede">Plan de mejora ejecutable basado en la hoja de ruta priorizada del informe: primero alinear la realidad con lo que el producto promete; después medir y mejorar la calidad; por último convertir la revisión en una herramienta eficiente para músicos.</p>
+      <div class="hero-meta"><span>Inicio propuesto: 24 de agosto de 2026</span><span>Fin del ciclo: 13 de noviembre de 2026</span><span>8 líneas de trabajo</span><span>5 puertas de decisión</span><span>39 tareas trazables</span></div>
+    </header>
+
+    <div class="layout">
+      <nav class="toc" aria-label="Contenido del plan">
+        <h2>Contenido</h2>
+        <a href="#mandato">1. Mandato y supuestos</a>
+        <a href="#rebaseline">2. Rebaseline del plan actual</a>
+        <a href="#principios">3. Principios y terminado</a>
+        <a href="#backlog">4. Backlog priorizado</a>
+        <a href="#calendario">5. Calendario de 12 semanas</a>
+        <a href="#dependencias">6. Camino crítico</a>
+        <a href="#gates">7. Puertas de decisión</a>
+        <a href="#metricas">8. Métricas y calidad</a>
+        <a href="#pruebas">9. Estrategia de pruebas</a>
+        <a href="#riesgos">10. Riesgos</a>
+        <a href="#gobierno">11. Gobierno y equipo</a>
+        <a href="#arranque">12. Primeros 10 días</a>
+      </nav>
+
+      <main>
+        <section class="section" id="mandato">
+          <h2>1. Mandato, alcance y supuestos</h2>
+          <p class="intro">Este plan no añade una “Fase 5” encima de trabajo incompleto. Reabre primero las capacidades cuya aceptación real no coincide con el <code>PLAN.md</code>, conserva las decisiones arquitectónicas válidas y usa la Fase 4 como marco para calidad y escala.</p>
+
+          <div class="summary-grid">
+            <div class="card"><span class="metric">12</span><span class="metric-label">semanas con equipo recomendado</span></div>
+            <div class="card"><span class="metric">5,5</span><span class="metric-label">FTE aproximados para el calendario</span></div>
+            <div class="card"><span class="metric">P0 → P1</span><span class="metric-label">integridad antes de nuevas funciones</span></div>
+            <div class="card"><span class="metric">Beta</span><span class="metric-label">solo si se superan las cinco puertas</span></div>
+          </div>
+
+          <h3>Resultado esperado al final del ciclo</h3>
+          <ul>
+            <li>Una versión reproducible, identificable por commit y contenedores fijados, con CI verde desde un checkout limpio.</li>
+            <li>Un perfil <code>quality</code> real: capacidades verificadas, sin fallback silencioso y con procedencia coherente visible al usuario.</li>
+            <li>Un benchmark versionado que mida separación, transcripción, ritmo, batería, calibración y trabajo de corrección humana.</li>
+            <li>Mejoras musicales seleccionadas por evidencia, no por intuición: tempo/downbeat, batería y decodificación por instrumento.</li>
+            <li>Un workspace de revisión alineado con audio, con historia recuperable, edición completa y un flujo de baja confianza útil.</li>
+            <li>Operación CPU/GPU separada, medible y con una decisión informada sobre Kubernetes o una alternativa más simple.</li>
+          </ul>
+
+          <div class="callout warning"><strong>Supuesto de capacidad.</strong> El calendario de 12 semanas requiere trabajo paralelo de TL/backend, MLOps, dos perfiles ML/audio, frontend/producto y QA parcial. Con un equipo de tres personas, el mismo alcance debe planificarse en 20–24 semanas; no conviene comprimirlo reduciendo evaluación o seguridad.</div>
+          <div class="callout"><strong>Fuera de alcance de este ciclo:</strong> colaboración multiusuario, marketplace de modelos, aplicación móvil nativa, publicación social y optimizaciones de coste avanzadas que no estén justificadas por métricas de carga.</div>
+        </section>
+
+        <section class="section" id="rebaseline">
+          <h2>2. Rebaseline del plan actual</h2>
+          <p class="intro">Antes de ejecutar el backlog, el <code>PLAN.md</code> debe dejar de tratar “hay código” como sinónimo de “capacidad aceptada”. Esta tabla propone qué elementos reabrir o revalidar.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Elemento actual</th><th>Estado declarado</th><th>Estado propuesto</th><th>Razón y aceptación necesaria</th></tr></thead>
+            <tbody>
+              <tr><td>F0.1 Repositorio</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td><code>main</code> no tiene commits. Aceptar solo con commit base, tag, ramas protegidas y recuperación probada.</td></tr>
+              <tr><td>F0.2 / F0.3 Tooling y CI</td><td>Completado</td><td><span class="pill partial">Parcial</span></td><td>Ruff y pytest pasan, pero mypy falla con 7 errores y el build web no se revalidó en entorno limpio.</td></tr>
+              <tr><td>F1.13 Separación GPU</td><td>Completado con nota</td><td><span class="pill partial">Parcial</span></td><td>Demucs existe, pero la imagen estándar no instala quality y no hay pool GPU ni control de concurrencia.</td></tr>
+              <tr><td>F1.14 Tempo local/compás</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td>La implementación produce tempo global y asume 4/4. Debe aceptar tempo map, downbeats y compases alternativos.</td></tr>
+              <tr><td>F1.18 Batería mínima</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td>Faltan toms y platos; quality usa el mismo detector por bandas que fast.</td></tr>
+              <tr><td>F1.20 Versiones inmutables</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td>Las ediciones mutan la versión y se eliminan anteriores. Aceptar con historial/undo real y migración.</td></tr>
+              <tr><td>F2.3 Microtiming</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td>El campo público <code>preserve_microtiming</code> no se consume. Implementarlo o retirarlo del contrato.</td></tr>
+              <tr><td>F2.7 Sincronización/solo/mute</td><td>Completado</td><td><span class="pill partial">Parcial</span></td><td>Cursor y metrónomo avanzan por intervalos aproximados; no hay mixer real solo/mute/gain.</td></tr>
+              <tr><td>F2.8 Edición completa</td><td>Completado</td><td><span class="pill partial">Parcial</span></td><td>La API es más rica que la UI. Faltan inserción, posición, velocidad, selección múltiple y corrección directa.</td></tr>
+              <tr><td>F2.10 Historial/undo</td><td>Completado</td><td><span class="pill reopen">Reabrir</span></td><td>La UI afirma conservar revisiones, pero el backend sobrescribe. Es un P0 de confianza y datos.</td></tr>
+              <tr><td>F2.15 Comparar regeneración</td><td>Completado</td><td><span class="pill partial">Parcial</span></td><td>Se indica un rango en segundos; no hay selección musical ni comparación A/B con la versión anterior.</td></tr>
+              <tr><td>T2/T3 Sesión y cifrado</td><td>Completado</td><td><span class="pill partial">Revalidar</span></td><td>JWT en localStorage y token SSE en URL; SSE-S3 y secretos son configuración opcional/dev por defecto.</td></tr>
+              <tr><td>R-01 Calidad de separación</td><td>Mitigado</td><td><span class="pill reopen">Abierto</span></td><td>Demucs reduce el riesgo arquitectónico, pero no existe benchmark de bleed/SI-SDR ni impacto final.</td></tr>
+              <tr><td>R-02 Partitura legible</td><td>Mitigado</td><td><span class="pill partial">En validación</span></td><td>Las reglas existen; falta evaluación formal con música real y músicos.</td></tr>
+              <tr><td>R-07 Pérdida de trabajo</td><td>Mitigado</td><td><span class="pill reopen">Alto / abierto</span></td><td>No hay historia recuperable y el autosave de preferencias no protege eventos anteriores.</td></tr>
+            </tbody>
+          </table></div>
+          <div class="callout danger"><strong>Regla de gobierno:</strong> ningún ítem reabierto vuelve a “completado” por una demo aislada o un test sintético. Debe cumplir su criterio de aceptación, tener evidencia versionada y superar la puerta correspondiente.</div>
+        </section>
+
+        <section class="section" id="principios">
+          <h2>3. Principios de ejecución y definición de terminado</h2>
+          <p class="intro">Estos principios evitan repetir la brecha entre funcionalidad declarada y capacidad real.</p>
+          <div class="three-col">
+            <div class="card"><h3>Verdad observable</h3><p>La UI, los artefactos, los logs y las métricas deben coincidir sobre perfil, modelo, pesos, parámetros y dispositivo efectivos.</p></div>
+            <div class="card"><h3>Calidad antes que escala</h3><p>No desplegar Kubernetes por cumplir F4.6. Primero medir carga, aislar recursos y decidir el mecanismo mínimo que cumpla los SLO.</p></div>
+            <div class="card"><h3>Usuario antes que feature count</h3><p>Priorizar minutos de corrección evitados sobre número de formatos, botones o modelos integrados.</p></div>
+            <div class="card"><h3>Baseline congelada</h3><p>Cada mejora se compara contra un commit, un manifest de datos y un informe de referencia inmutables.</p></div>
+            <div class="card"><h3>Fallback explícito</h3><p>Una degradación necesita política, motivo y consentimiento. “Quality solicitado” nunca equivale automáticamente a “quality ejecutado”.</p></div>
+            <div class="card"><h3>Recuperación por diseño</h3><p>Ediciones, migraciones y despliegues deben poder revertirse sin perder trabajo del usuario.</p></div>
+          </div>
+
+          <h3>Definition of Done común</h3>
+          <ol>
+            <li>Criterios de aceptación verificables y enlazados al ticket.</li>
+            <li>Tests unitarios/integración/E2E proporcionales al riesgo; CI verde desde checkout limpio.</li>
+            <li>Telemetría de éxito, fallo, latencia y versión del modelo; dashboard o consulta documentada.</li>
+            <li>Documentación y ADR actualizados cuando cambia un contrato o una decisión.</li>
+            <li>Compatibilidad/migración probada y plan de rollback practicable.</li>
+            <li>Sin divergencia entre texto de UI, API, model card y comportamiento efectivo.</li>
+          </ol>
+        </section>
+
+        <section class="section" id="backlog">
+          <h2>4. Backlog priorizado y trazable</h2>
+          <p class="intro">Los IDs <code>IM-*</code> son estables y deben usarse en issues, ramas, commits y PRs. Estimación: S ≤ 2 días, M = 3–5 días, L = 1–2 semanas, XL = varias iteraciones. “Owner” identifica rol responsable, no la única persona que participa.</p>
+          <div class="legend"><span><b>TL</b> tech lead/backend</span><span><b>ML</b> audio/ML</span><span><b>MO</b> MLOps/infra</span><span><b>FE</b> frontend/product</span><span><b>QA</b> calidad/automatización</span><span><b>PM</b> producto/músico</span></div>
+
+          <h3>WS0 · Integridad y rebaseline — P0</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-001</td><td>Crear baseline Git, limpiar artefactos locales, tag <code>audit-baseline</code> y proteger <code>main</code>.</td><td class="owner">TL</td><td class="effort">S</td><td>—</td><td>Clone limpio reproduce el árbol; no hay archivos de trabajo en seguimiento; rollback al tag verificado.</td></tr>
+            <tr><td class="task-id">IM-002</td><td>Corregir los 7 errores mypy y migrar <code>next lint</code> a ESLint CLI.</td><td class="owner">TL + FE</td><td class="effort">S</td><td>001</td><td>Ruff, mypy, pytest, ESLint y Next build verdes en CI.</td></tr>
+            <tr><td class="task-id">IM-003</td><td>Actualizar <code>PLAN.md</code>: reabrir ítems de la sección 2 y asociarlos a tareas IM.</td><td class="owner">TL + PM</td><td class="effort">S</td><td>001</td><td>Panel, riesgos y criterios ya no contradicen código/informe; cada estado enlaza evidencia.</td></tr>
+            <tr><td class="task-id">IM-004</td><td>Adoptar plantilla de aceptación y Definition of Done en issues/PR.</td><td class="owner">QA</td><td class="effort">S</td><td>001</td><td>PR bloqueado si faltan aceptación, tests, observabilidad o rollback aplicable.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS1 · Verdad del perfil quality y entrega reproducible — P0</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-101</td><td>ADR de política de fallback: modo estricto por defecto y downgrade solo opt-in.</td><td class="owner">TL + ML</td><td class="effort">S</td><td>001</td><td>Política cubre API, worker, UI, reintentos y compatibilidad; aprobada antes de cambiar código.</td></tr>
+            <tr><td class="task-id">IM-102</td><td>Imagen <code>worker-quality</code> con torch/Demucs/ONNX Runtime, pesos fijados y checksums.</td><td class="owner">MO</td><td class="effort">M</td><td>101</td><td>Arranque sin descarga de pesos; SBOM/versiones registradas; smoke GPU/CPU reproducible.</td></tr>
+            <tr><td class="task-id">IM-103</td><td>Matriz de capacidades en readiness: modelos, versión, hash, dispositivo y memoria.</td><td class="owner">TL + MO</td><td class="effort">M</td><td>102</td><td>API/UI pueden saber antes de encolar si quality está disponible.</td></tr>
+            <tr><td class="task-id">IM-104</td><td>Eliminar fallback silencioso y corregir <code>effective_profile</code> en reutilización.</td><td class="owner">TL</td><td class="effort">M</td><td>101,103</td><td>0 divergencias en matriz de tests: disponible/no disponible × nuevo/reutilizado.</td></tr>
+            <tr><td class="task-id">IM-105</td><td>Incluir perfil/modelo/pesos/parámetros efectivos en claves, artefactos y procedencia.</td><td class="owner">TL + ML</td><td class="effort">M</td><td>104</td><td>Un cambio real de modelo no reutiliza artefacto incompatible; auditoría completa por evento.</td></tr>
+            <tr><td class="task-id">IM-106</td><td>Mostrar solicitado → efectivo, motivo, dispositivo y estimación en trabajo/editor.</td><td class="owner">FE</td><td class="effort">M</td><td>103–105</td><td>El usuario conoce el modelo antes de ejecutar y puede cancelar/aceptar un downgrade.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS2 · Datos, versiones y seguridad de sesión — P0/P1</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-201</td><td>ADR de versiones: <code>ScoreVersion</code> inmutable, deltas/snapshots, retención y undo/redo.</td><td class="owner">TL + FE</td><td class="effort">M</td><td>001</td><td>Decisión cubre edición, regeneración, exports, concurrencia y costes de almacenamiento.</td></tr>
+            <tr><td class="task-id">IM-202</td><td>Implementar historial inmutable y migrar datos existentes sin pérdida.</td><td class="owner">TL</td><td class="effort">L</td><td>201</td><td>Cada edición crea versión recuperable; undo/redo y rollback funcionan; prueba de migración.</td></tr>
+            <tr><td class="task-id">IM-203</td><td>Corregir copy/UI de revisiones y añadir comparador antes/después.</td><td class="owner">FE</td><td class="effort">M</td><td>202</td><td>No hay mensaje falso; el usuario restaura o compara una revisión completa.</td></tr>
+            <tr><td class="task-id">IM-204</td><td>Migrar sesión a cookie HttpOnly/BFF y SSE a streaming autenticado o ticket efímero.</td><td class="owner">TL + FE</td><td class="effort">L</td><td>001</td><td>JWT duradero ausente de localStorage/URL; CSRF y expiración probados; logs sin token.</td></tr>
+            <tr><td class="task-id">IM-205</td><td>Endurecer imágenes y despliegue: pins/digests, non-root, secretos, migración separada y retención/cifrado exigidos.</td><td class="owner">MO</td><td class="effort">M</td><td>001</td><td>Escaneo sin críticos aceptados; despliegue no usa secretos dev; rollback de migración documentado.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS3 · Banco de evaluación y calidad medible — P0/P1</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-301</td><td>Manifest versionado de datasets/corpus, licencias, splits y taxonomía de casos.</td><td class="owner">ML + PM</td><td class="effort">M</td><td>001</td><td>Cubre géneros, densidad, tempos, afinación, compases y calidad de mezcla; sin fuga entre splits.</td></tr>
+            <tr><td class="task-id">IM-302</td><td>Harness reproducible con resultados JSON + informe HTML por commit/modelo.</td><td class="owner">ML + QA</td><td class="effort">L</td><td>301,105</td><td>Una orden genera separación, notas, batería, ritmo, tablatura, rendimiento y metadatos.</td></tr>
+            <tr><td class="task-id">IM-303</td><td>Congelar baseline fast/quality y análisis por subgrupo.</td><td class="owner">ML</td><td class="effort">M</td><td>302</td><td>Informe con SI-SDR/bleed, F1, tempo/downbeat, errores y coste; no solo promedios globales.</td></tr>
+            <tr><td class="task-id">IM-304</td><td>Calibrar confianza por modelo/instrumento y definir cola de revisión.</td><td class="owner">ML</td><td class="effort">L</td><td>303</td><td>Curvas de calibración y ECE; umbrales escogidos por coste de corrección, no arbitrarios.</td></tr>
+            <tr><td class="task-id">IM-305</td><td>Instrumentar métricas de producto: edición/minuto, compases aceptados y tiempo a primera versión útil.</td><td class="owner">FE + PM</td><td class="effort">M</td><td>202,303</td><td>Eventos anonimizados/consentidos; dashboard por versión efectiva sin capturar audio.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS4 · Mejora musical basada en benchmark — P1</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-401</td><td>Spike de beat/downbeat y diseño de tempo map/compases cambiantes.</td><td class="owner">ML + TL</td><td class="effort">L</td><td>303</td><td>Comparación de al menos dos candidatos; ADR por precisión, licencia, latencia e integración.</td></tr>
+            <tr><td class="task-id">IM-402</td><td>Implementar tempo map, downbeats editables y compatibilidad MIDI/MusicXML.</td><td class="owner">TL + ML</td><td class="effort">XL</td><td>401</td><td>Casos con tempo variable, anacrusa y compás alternativo conservan timing y compases válidos.</td></tr>
+            <tr><td class="task-id">IM-403</td><td>Spike e integración de batería neuronal multiclase para quality.</td><td class="owner">ML</td><td class="effort">L</td><td>303</td><td>Mejora macro-F1 frente a bands; toms/platos cubiertos; fallback fast se mantiene explícito.</td></tr>
+            <tr><td class="task-id">IM-404</td><td>Calibrar/optimizar decodificación Basic Pitch por instrumento y usar contours cuando aporte.</td><td class="owner">ML</td><td class="effort">L</td><td>303</td><td>Ganancia reproducible en test; sin regresión inaceptable en subgrupos; parámetros versionados.</td></tr>
+            <tr><td class="task-id">IM-405</td><td>Implementar o retirar <code>preserve_microtiming</code>; cuantización por segmento/swing.</td><td class="owner">TL + ML</td><td class="effort">L</td><td>402</td><td>Contrato y comportamiento coinciden; tests de swing y microtiming por clase.</td></tr>
+            <tr><td class="task-id">IM-406</td><td>Detección de instrumento ausente y control de bleed/opciones Demucs.</td><td class="owner">ML</td><td class="effort">M</td><td>303</td><td>Reduce falsos positivos; shifts/overlap están en claves y presets medidos.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS5 · Ejecución CPU/GPU y coste — P1</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-501</td><td>Separar colas/pools CPU, GPU y publicación; límites de concurrencia y prioridades.</td><td class="owner">MO + TL</td><td class="effort">L</td><td>102,103</td><td>Demucs no compite con cuatro jobs por GPU; back-pressure y cancelación funcionan.</td></tr>
+            <tr><td class="task-id">IM-502</td><td>Prewarm/cache de modelos y métricas de VRAM/RAM/RTF por etapa.</td><td class="owner">MO + ML</td><td class="effort">M</td><td>501</td><td>No se recarga el modelo por canción; dashboard muestra p50/p95, OOM y utilización.</td></tr>
+            <tr><td class="task-id">IM-503</td><td>Prueba de carga y modelo de capacidad/coste.</td><td class="owner">QA + MO</td><td class="effort">M</td><td>502,303</td><td>Escenarios 1/5/20 canciones; tiempo de cola, RTF, coste y recuperación documentados.</td></tr>
+            <tr><td class="task-id">IM-504</td><td>Decisión Kubernetes vs. servicio GPU/VM autoscalable más simple.</td><td class="owner">TL + MO</td><td class="effort">S</td><td>503</td><td>ADR basada en carga, operación y coste; no en la tarea F4.6 por sí sola.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS6 · Workspace de revisión para músicos — P1/P2</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-601</td><td>5 sesiones de descubrimiento con músicos y prototipo validado.</td><td class="owner">PM + FE</td><td class="effort">M</td><td>—</td><td>Tareas, fricciones y prioridad observadas; decisiones documentadas, no solo preferencias.</td></tr>
+            <tr><td class="task-id">IM-602</td><td>Waveform/piano roll/percusión alineados, mixer A/B, solo/mute/gain y selección temporal.</td><td class="owner">FE</td><td class="effort">XL</td><td>601,203</td><td>Seleccionar intervalo, escuchar original/stem y localizar error sin introducir segundos manualmente.</td></tr>
+            <tr><td class="task-id">IM-603</td><td>Edición completa: insertar, mover, redimensionar, velocidad, dividir/fusionar y selección múltiple.</td><td class="owner">FE + TL</td><td class="effort">XL</td><td>202,602</td><td>Operaciones API/UI equivalentes; atajos, undo/redo y conflicto probados.</td></tr>
+            <tr><td class="task-id">IM-604</td><td>Sincronización por <code>currentTime</code>/tempo map y scheduler Web Audio.</td><td class="owner">FE + ML</td><td class="effort">L</td><td>402,602</td><td>Seeking, bucle, velocidad y anacrusa mantienen cursor/metrónomo dentro de tolerancia definida.</td></tr>
+            <tr><td class="task-id">IM-605</td><td>Flujo de baja confianza, perfil efectivo y revisión por impacto.</td><td class="owner">FE + PM</td><td class="effort">M</td><td>106,304,602</td><td>El usuario recorre, corrige/acepta/ignora y termina la cola con progreso claro.</td></tr>
+            <tr><td class="task-id">IM-606</td><td>Sistema visual, responsive, accesibilidad y diálogos coherentes.</td><td class="owner">FE + QA</td><td class="effort">L</td><td>601</td><td>WCAG 2.2 AA en flujo crítico, teclado, aria-live, 390–1440 px y E2E sin prompt/confirm nativo.</td></tr>
+          </tbody></table></div>
+
+          <h3>WS7 · Candidato beta y operación — P1</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Tarea</th><th>Owner</th><th>Esf.</th><th>Dep.</th><th>Criterio de aceptación</th></tr></thead><tbody>
+            <tr><td class="task-id">IM-701</td><td>Suite E2E real: subir → quality → corregir → regenerar → exportar/restaurar.</td><td class="owner">QA</td><td class="effort">L</td><td>WS1–WS6</td><td>Casos por instrumento y fallo; MIDI/MusicXML válidos; revisión anterior recuperable.</td></tr>
+            <tr><td class="task-id">IM-702</td><td>Prueba de restauración, runbooks, alertas y rollback de modelo/despliegue.</td><td class="owner">MO + TL</td><td class="effort">M</td><td>205,503</td><td>Simulacro documentado; RPO/RTO medidos; on-call sabe actuar.</td></tr>
+            <tr><td class="task-id">IM-703</td><td>Beta cerrada con 8–12 músicos y revisión de puertas.</td><td class="owner">PM + QA</td><td class="effort">L</td><td>701,702</td><td>Informe de éxito, defectos, coste y calidad; decisión go/no-go firmada.</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section class="section" id="calendario">
+          <h2>5. Calendario integrado de 12 semanas</h2>
+          <p class="intro">Las fechas son orientativas y asumen inicio el 24/08/2026. Calidad/operación y UX avanzan en paralelo, pero las tareas de UX que dependen del tempo map o del historial no se cierran antes de esos contratos.</p>
+          <div class="timeline-scroll">
+            <div class="timeline"><div class="week">S1<br>24/8</div><div class="week">S2<br>31/8</div><div class="week">S3<br>7/9</div><div class="week">S4<br>14/9</div><div class="week">S5<br>21/9</div><div class="week">S6<br>28/9</div><div class="week">S7<br>5/10</div><div class="week">S8<br>12/10</div><div class="week">S9<br>19/10</div><div class="week">S10<br>26/10</div><div class="week">S11<br>2/11</div><div class="week">S12<br>9/11</div></div>
+            <div class="track"><div class="track-name">WS0 Integridad</div><div class="slot on">001–004</div><div class="slot on gate">G0</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS1 Quality real</div><div class="slot on">ADR</div><div class="slot on">102–104</div><div class="slot on">105</div><div class="slot on gate">106/G1</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS2 Datos/seguridad</div><div class="slot on">ADR</div><div class="slot on">202/204</div><div class="slot on">202/204</div><div class="slot on">203/205</div><div class="slot on gate">G1</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS3 Evaluación</div><div class="slot"></div><div class="slot on">301</div><div class="slot on">302</div><div class="slot on">302</div><div class="slot on">303</div><div class="slot on gate">304/G2</div><div class="slot on">305</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS4 Música</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot on">spikes</div><div class="slot on gate">elegir</div><div class="slot on">402–406</div><div class="slot on">402–406</div><div class="slot on">validar</div><div class="slot on gate">G3</div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS5 CPU/GPU</div><div class="slot"></div><div class="slot on">501</div><div class="slot on">501</div><div class="slot on">502</div><div class="slot on">503</div><div class="slot on gate">504/G2</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS6 UX</div><div class="slot on">601</div><div class="slot on">601</div><div class="slot on">diseño</div><div class="slot on">602</div><div class="slot on">602</div><div class="slot on">603/606</div><div class="slot on">603/606</div><div class="slot on">604/605</div><div class="slot on">validar</div><div class="slot on gate">G3</div><div class="slot"></div><div class="slot"></div></div>
+            <div class="track"><div class="track-name">WS7 Beta</div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot on">701</div><div class="slot on">702/703</div><div class="slot on gate">G4</div></div>
+          </div>
+
+          <div class="three-col" style="margin-top:18px">
+            <div class="card"><h3>Bloque 1 · S1–S2</h3><p>Congelar baseline, corregir CI, decidir fallback/versiones y construir quality reproducible.</p></div>
+            <div class="card"><h3>Bloque 2 · S3–S6</h3><p>Medir: harness, baseline, pools, seguridad y prototipo UX. Elegir modelos/infra en G2.</p></div>
+            <div class="card"><h3>Bloque 3 · S7–S10</h3><p>Implementar mejoras musicales y workspace; validar integración interna en G3.</p></div>
+          </div>
+          <div class="card" style="margin-top:13px"><h3>Bloque 4 · S11–S12</h3><p>Endurecimiento, E2E real, recuperación y beta cerrada. Si una puerta anterior falla, este bloque se convierte en estabilización y no se etiqueta beta.</p></div>
+        </section>
+
+        <section class="section" id="dependencias">
+          <h2>6. Camino crítico y dependencias</h2>
+          <p class="intro">El camino crítico no pasa por Kubernetes ni por el rediseño visual aislado. Pasa por verdad de ejecución, benchmark, selección musical, integración y evidencia beta.</p>
+          <div class="flow">
+            <div class="node"><strong>G0 · Baseline fiable</strong><small>Git + CI + estados honestos</small></div>
+            <div class="node"><strong>G1 · Quality íntegro</strong><small>imagen + capacidades + historial</small></div>
+            <div class="node"><strong>G2 · Evidencia</strong><small>benchmark + capacidad + decisiones</small></div>
+            <div class="node"><strong>G3 · Alpha interna</strong><small>música + editor + E2E</small></div>
+            <div class="node"><strong>G4 · Beta</strong><small>usuarios + operación + go/no-go</small></div>
+          </div>
+          <div class="two-col">
+            <div class="card"><h3>Dependencias que no se deben romper</h3><ul>
+              <li><code>IM-105</code> precede al benchmark: sin procedencia efectiva, los resultados no son comparables.</li>
+              <li><code>IM-303</code> precede a elegir beat/batería/decodificador: primero baseline, luego mejora.</li>
+              <li><code>IM-201/202</code> precede a editor completo: no añadir más edición sobre almacenamiento destructivo.</li>
+              <li><code>IM-402</code> precede a sincronización final: el editor necesita un contrato temporal estable.</li>
+              <li><code>IM-503</code> precede a <code>IM-504</code>: no decidir Kubernetes sin carga/coste.</li>
+            </ul></div>
+            <div class="card"><h3>Trabajo seguro en paralelo</h3><ul>
+              <li>Descubrimiento UX mientras se estabiliza backend.</li>
+              <li>Dataset/licencias mientras se construye worker quality.</li>
+              <li>Seguridad de sesión mientras se implementa historial.</li>
+              <li>Prototipo visual mientras ML genera baseline, evitando acoplarse a un tempo map no decidido.</li>
+              <li>Runbooks y alertas desde que existen métricas, no al final.</li>
+            </ul></div>
+          </div>
+        </section>
+
+        <section class="section" id="gates">
+          <h2>7. Puertas de decisión</h2>
+          <p class="intro">Cada puerta tiene poder de detener o recortar el alcance. No son demostraciones; son revisiones de evidencia.</p>
+          <div class="gate-grid">
+            <div class="gate stop"><h3>G0 · Baseline gobernable — fin S2</h3><ul><li>Commit/tag y CI totalmente verde.</li><li><code>PLAN.md</code> reconciliado.</li><li>DoD y plantilla activas.</li><li><b>No-go:</b> cualquier gate sigue dependiendo del entorno personal.</li></ul></div>
+            <div class="gate stop"><h3>G1 · Integridad de producto — fin S4/5</h3><ul><li>0 fallback silencioso.</li><li>Quality reproducible y capacidades visibles.</li><li>Versiones recuperables y copy correcto.</li><li>Token duradero fuera de URL/localStorage.</li></ul></div>
+            <div class="gate"><h3>G2 · Selección por evidencia — fin S6</h3><ul><li>Baseline real y segmentada.</li><li>Spikes de ritmo/batería evaluables.</li><li>Coste/capacidad medidos.</li><li>ADRs de modelos e infraestructura aprobadas.</li></ul></div>
+            <div class="gate"><h3>G3 · Alpha interna — fin S10</h3><ul><li>Mejoras musicales superan gates relativos.</li><li>Editor corrige flujo E2E sin pérdida.</li><li>Sincronización y exports válidos.</li><li>Accesibilidad y errores críticos resueltos.</li></ul></div>
+            <div class="gate" style="grid-column:1/-1"><h3>G4 · Beta cerrada — fin S12</h3><ul><li>8–12 músicos completan las tareas críticas.</li><li>Recuperación y rollback probados.</li><li>SLO/coste conocidos y defectos P0 = 0.</li><li>Informe go/no-go: calidad, UX, seguridad, operación y riesgos abiertos.</li></ul></div>
+          </div>
+        </section>
+
+        <section class="section" id="metricas">
+          <h2>8. Métricas y umbrales de calidad</h2>
+          <p class="intro">Los umbrales absolutos se fijarán al cerrar la baseline en S5–S6. Antes de eso, solo son obligatorios los invariantes de integridad. Los gates relativos evitan inventar precisión sin datos.</p>
+          <div class="table-wrap"><table><thead><tr><th>Dimensión</th><th>Métrica</th><th>Gate inicial</th><th>Segmentación obligatoria</th></tr></thead><tbody>
+            <tr><td>Integridad</td><td>requested = effective o downgrade consentido</td><td>100% de trabajos; 0 silenciosos</td><td>nuevo/reutilizado, CPU/GPU, modelo disponible/no disponible</td></tr>
+            <tr><td>Reproducibilidad</td><td>Resultados idénticos/tolerables con mismo manifest</td><td>100% de runs de control</td><td>SO, dispositivo, modelo/pesos</td></tr>
+            <tr><td>Separación</td><td>SI-SDR/SDR, bleed y preferencia ciega</td><td>Quality supera fast en instrumento objetivo; sin regresión grave por subgrupo</td><td>stem, género, densidad, mezcla</td></tr>
+            <tr><td>Notas</td><td>F1 onset/pitch, F1 con offset, duración/octavas</td><td>Mejora pre-registrada frente a baseline; intervalos de confianza</td><td>instrumento, polifonía, stem vs mezcla</td></tr>
+            <tr><td>Batería</td><td>Macro-F1 y F1 por clase</td><td>Quality mejora detector por bandas y cubre toms/platos</td><td>clase, simultaneidad, género</td></tr>
+            <tr><td>Ritmo</td><td>Beat/downbeat F1, tempo y compás</td><td>Sin empeorar materialmente 4/4; mejora casos variables</td><td>tempo, swing, anacrusa, compás</td></tr>
+            <tr><td>Confianza</td><td>ECE/Brier y precisión por decil</td><td>Umbrales calibrados por modelo/instrumento</td><td>perfil efectivo, instrumento, calidad stem</td></tr>
+            <tr><td>UX</td><td>Minutos de corrección/minuto de audio</td><td>Reducción vs flujo actual; objetivo ratificado en G2</td><td>nivel del músico, instrumento, densidad</td></tr>
+            <tr><td>Operación</td><td>RTF, cola p50/p95, memoria, OOM, coste</td><td>Capacidad soporta beta cerrada con margen documentado</td><td>etapa, CPU/GPU, duración</td></tr>
+            <tr><td>Fiabilidad</td><td>Éxito, reintento, cancelación y recuperación</td><td>0 pérdida de trabajo; defectos P0 = 0</td><td>tipo de fallo, etapa, versión</td></tr>
+          </tbody></table></div>
+
+          <h3>Métrica norte del ciclo</h3>
+          <div class="callout success"><strong>Tiempo de corrección humana por minuto de audio hasta una exportación aceptable.</strong> Resume el valor combinado de separación, transcripción, cuantización e interfaz. Debe acompañarse de métricas técnicas para diagnosticar, pero ninguna mejora se considera éxito si no reduce o evita trabajo del músico.</div>
+        </section>
+
+        <section class="section" id="pruebas">
+          <h2>9. Estrategia de pruebas y evidencia</h2>
+          <p class="intro">La suite actual es una buena red funcional, pero debe complementarse con tests de contratos reales, modelos disponibles y experiencia de usuario.</p>
+          <div class="three-col">
+            <div class="card"><h3>En cada PR</h3><ul><li>Ruff, mypy, pytest, ESLint y build.</li><li>Unitarios de contrato/serialización.</li><li>Tests fast en CPU.</li><li>Golden MIDI/MusicXML.</li><li>Componentes UI y accesibilidad estática.</li></ul></div>
+            <div class="card"><h3>Nightly / GPU</h3><ul><li>Smoke Demucs + Basic Pitch real.</li><li>Subset de regresión musical.</li><li>Determinismo/tolerancia.</li><li>VRAM, tiempo y OOM.</li><li>Informe comparado con baseline.</li></ul></div>
+            <div class="card"><h3>Antes de gate/release</h3><ul><li>Benchmark completo.</li><li>Carga y degradación.</li><li>E2E con fallos/rollback.</li><li>Restauración de versiones/objetos.</li><li>Usabilidad y accesibilidad manual.</li></ul></div>
+          </div>
+          <h3>Matriz mínima de escenarios P0</h3>
+          <ul>
+            <li>Quality disponible/no disponible × fallback permitido/prohibido × artefacto nuevo/reutilizado.</li>
+            <li>Edición concurrente, undo/redo, regeneración y exportación sobre varias revisiones.</li>
+            <li>Worker perdido, OOM, Redis/S3 temporalmente no disponibles y cancelación durante Demucs.</li>
+            <li>Tempo constante/variable, 4/4/3/4/6/8, anacrusa, swing y audio sin percusión clara.</li>
+            <li>Instrumento presente/ausente, stems contaminados y audio comprimido/ruidoso.</li>
+            <li>Desktop/móvil/teclado/lector de pantalla en creación, progreso, revisión y exportación.</li>
+          </ul>
+        </section>
+
+        <section class="section" id="riesgos">
+          <h2>10. Registro de riesgos del plan</h2>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Riesgo</th><th>Nivel</th><th>Señal temprana</th><th>Mitigación / decisión</th></tr></thead><tbody>
+            <tr><td class="task-id">MR-01</td><td>Datos reales insuficientes o con licencia dudosa</td><td class="risk-high">Alto</td><td>Manifest no cerrado en S2</td><td>Owner de datos, revisión legal/licencia y corpus propio consentido; sin datos no se hacen claims.</td></tr>
+            <tr><td class="task-id">MR-02</td><td>GPU no disponible o demasiado cara</td><td class="risk-high">Alto</td><td>Smoke/capacidad fallan en S2–S4</td><td>CPU control, GPU alquilada puntual para benchmark y decisión de infraestructura en G2.</td></tr>
+            <tr><td class="task-id">MR-03</td><td>Mejor métrica no reduce edición humana</td><td class="risk-high">Alto</td><td>F1 sube, tiempo de corrección no</td><td>Métrica norte y A/B ciego; revertir mejora o restringirla a segmentos donde aporta.</td></tr>
+            <tr><td class="task-id">MR-04</td><td>Tempo map rompe MIDI/MusicXML/editor</td><td class="risk-high">Alto</td><td>Golden diffs o desincronización</td><td>ADR/esquema primero, compatibilidad dual, golden corpus y feature flag.</td></tr>
+            <tr><td class="task-id">MR-05</td><td>Migración de versiones pierde trabajo</td><td class="risk-high">Alto</td><td>Conteos/checksums divergen</td><td>Backup, dry-run, verificación por checksum y rollback; no borrar versiones antiguas en la migración inicial.</td></tr>
+            <tr><td class="task-id">MR-06</td><td>Editor consume todo el ciclo</td><td class="risk-med">Medio</td><td>602/603 sin demo usable en S7</td><td>Vertical slice: waveform + selección + tres operaciones; diferir funciones no críticas.</td></tr>
+            <tr><td class="task-id">MR-07</td><td>Kubernetes añade complejidad sin demanda</td><td class="risk-med">Medio</td><td>Operación crece antes de carga</td><td>Gate IM-504; preferir opción mínima que cumpla SLO/coste.</td></tr>
+            <tr><td class="task-id">MR-08</td><td>El plan vuelve a marcar “hecho” sin evidencia</td><td class="risk-high">Alto</td><td>PR cierra tarea sin informe/test</td><td>DoD automatizada, revisión semanal de evidencia y gates con no-go real.</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section class="section" id="gobierno">
+          <h2>11. Gobierno, equipo y cadencia</h2>
+          <p class="intro">El plan usa roles para que pueda adaptarse al equipo real sin perder responsabilidades.</p>
+          <div class="role-grid">
+            <div class="card"><h3>TL / backend · 1 FTE</h3><p>Contratos, orquestación, versiones, tempo schema, API, ADRs y gates técnicos.</p></div>
+            <div class="card"><h3>ML/audio · 2 FTE</h3><p>Datasets, benchmark, separación, beat/downbeat, batería, Basic Pitch y calibración.</p></div>
+            <div class="card"><h3>MLOps/infra · 1 FTE</h3><p>Imágenes, capacidades, GPU, colas, métricas, carga, seguridad operativa y rollback.</p></div>
+            <div class="card"><h3>Frontend/product · 1 FTE</h3><p>Workspace, perfil efectivo, historial, sincronización, accesibilidad y analítica.</p></div>
+            <div class="card"><h3>QA · 0,5 FTE</h3><p>DoD, CI, matrices P0, E2E, regresión, carga, gates y evidencia de release.</p></div>
+            <div class="card"><h3>PM/músico · 0,2–0,5 FTE</h3><p>Corpus/casos, sesiones, aceptación musical, priorización y beta cerrada.</p></div>
+          </div>
+
+          <h3>Cadencia recomendada</h3>
+          <div class="two-col">
+            <div class="card"><h3>Semanal</h3><ul><li>Lunes: objetivos y dependencias críticas.</li><li>Miércoles: revisión de riesgo/calidad, no demo.</li><li>Viernes: demo con evidencia + actualización de métricas/plan.</li><li>Triage P0 diario de 15 minutos durante S1–S4.</li></ul></div>
+            <div class="card"><h3>Por gate</h3><ul><li>Prelectura 24 h antes: métricas, fallos, riesgos y recomendación.</li><li>Participan TL, ML, MLOps, FE, QA y PM/músico.</li><li>Decisión: go, go condicionado, no-go o recorte.</li><li>Acta breve y ADR cuando cambie arquitectura/modelo.</li></ul></div>
+          </div>
+
+          <h3>Escenarios de capacidad</h3>
+          <div class="table-wrap"><table><thead><tr><th>Equipo</th><th>Duración esperada</th><th>Ajuste recomendado</th></tr></thead><tbody>
+            <tr><td>Recomendado: 5–6 FTE</td><td>12 semanas</td><td>Plan completo con líneas paralelas.</td></tr>
+            <tr><td>Lean: 3 FTE</td><td>20–24 semanas</td><td>Mantener gates; secuenciar UX después de benchmark y pools.</td></tr>
+            <tr><td>Solo 1–2 personas</td><td>30+ semanas</td><td>Ciclo 1: WS0–WS3 + historial/seguridad; ciclo 2: música/infra; ciclo 3: UX/beta.</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section class="section" id="arranque">
+          <h2>12. Plan de arranque: primeros 10 días laborables</h2>
+          <p class="intro">Esta secuencia materializa los P0 sin esperar a que termine el diseño completo del ciclo.</p>
+          <ol class="checklist">
+            <li><strong>Día 1:</strong> crear baseline Git y tag; capturar checksum de modelos/artefactos; abrir issues IM-001…IM-106.</li>
+            <li><strong>Día 2:</strong> corregir mypy, aislar build web, migrar ESLint y exigir CI verde.</li>
+            <li><strong>Día 3:</strong> workshop de 90 min sobre fallback y versionado; decidir owners y borradores ADR.</li>
+            <li><strong>Día 4:</strong> actualizar <code>PLAN.md</code> con ítems reabiertos, riesgos R-01/R-02/R-07 y gates.</li>
+            <li><strong>Día 5:</strong> merge ADR de fallback; implementar tests de matriz quality/fallback/reutilización.</li>
+            <li><strong>Día 6:</strong> construir <code>worker-quality</code> reproducible y smoke con modelo real.</li>
+            <li><strong>Día 7:</strong> endpoint de capacidades y corrección de <code>effective_profile</code>; instrumentar requested/effective.</li>
+            <li><strong>Día 8:</strong> cerrar ADR de versiones; diseñar migración y prueba de no pérdida.</li>
+            <li><strong>Día 9:</strong> definir manifest de evaluación, licencias, splits y muestra pequeña de control.</li>
+            <li><strong>Día 10:</strong> revisión G0: CI, baseline, plan reconciliado y demos de quality disponible/no disponible.</li>
+          </ol>
+
+          <h3>Primer entregable demostrable</h3>
+          <div class="closing"><h3>“La aplicación dice exactamente qué ejecutará y puede demostrarlo”</h3><p>Desde una instalación limpia: readiness informa capacidades; la UI muestra perfil/modelo efectivo; quality corre con imagen propia; si falta, se bloquea o pide consentimiento; el artefacto conserva procedencia completa; CI y Git identifican la versión. Este entregable no mejora aún una nota musical, pero elimina el mayor riesgo de confianza y permite que todas las mejoras siguientes sean medibles.</p></div>
+          <p class="small">Documento fuente: <a href="AnalisisCriticoMusicToTab.html">Análisis crítico de MusicToTab</a>. El plan debe incorporarse al <code>PLAN.md</code> solo después de aprobar G0 y asignar responsables reales.</p>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

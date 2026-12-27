@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MusicToTab · Diseño adaptativo móvil</title>
+  <style>
+    :root {
+      --bg: #070b11;
+      --surface: #101722;
+      --surface-2: #151f2c;
+      --inset: #090f17;
+      --line: #29374a;
+      --text: #eef5ff;
+      --muted: #91a2ba;
+      --accent: #42d7bd;
+      --blue: #55aaff;
+      --amber: #ffc857;
+      --danger: #ff657a;
+      --left: #56adff;
+      --right: #4fe0bd;
+      --shadow: 0 22px 60px rgb(0 0 0 / 34%);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 80% 0%, rgb(47 129 144 / 16%), transparent 31rem),
+        var(--bg);
+      font: 15px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    a { color: var(--accent); }
+    header.hero {
+      min-height: 420px;
+      padding: 72px max(24px, calc((100vw - 1180px) / 2));
+      border-bottom: 1px solid var(--line);
+      background:
+        linear-gradient(110deg, rgb(7 11 17 / 35%), rgb(7 11 17 / 94%)),
+        repeating-linear-gradient(90deg, transparent 0 61px, rgb(85 170 255 / 5%) 62px),
+        repeating-linear-gradient(0deg, transparent 0 27px, rgb(66 215 189 / 5%) 28px);
+    }
+    .eyebrow, h3, th, .tag, .screen-label, .mini-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; }
+    h1 { max-width: 850px; margin: 18px 0 20px; font-size: clamp(36px, 6vw, 72px); line-height: .99; letter-spacing: -.045em; }
+    .hero p { max-width: 760px; color: #b5c3d6; font-size: clamp(17px, 2vw, 21px); }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+    .tag { padding: 6px 9px; border: 1px solid #375063; border-radius: 3px; color: #a7bdd5; background: rgb(11 19 29 / 72%); font-size: 10px; }
+    main { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 58px 0 100px; }
+    section { margin: 0 0 76px; scroll-margin-top: 24px; }
+    h2 { margin: 0 0 18px; font-size: clamp(25px, 3vw, 38px); line-height: 1.15; letter-spacing: -.025em; }
+    h3 { margin: 0 0 10px; color: #b9c8dc; font-size: 12px; }
+    p { color: #aebdd0; }
+    .lead { max-width: 880px; color: #c9d5e5; font-size: 18px; }
+    .callout {
+      display: grid;
+      margin: 24px 0;
+      padding: 20px 22px;
+      border: 1px solid rgb(66 215 189 / 35%);
+      border-left: 4px solid var(--accent);
+      border-radius: 5px;
+      color: #d7e8e5;
+      background: linear-gradient(90deg, rgb(66 215 189 / 9%), transparent), var(--surface);
+    }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(145deg, var(--surface-2), var(--surface)); box-shadow: var(--shadow); }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+    .metric { color: var(--text); font-size: 28px; font-weight: 780; }
+    .metric small { display: block; color: var(--muted); font: 10px/1.4 ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+    .bad { color: var(--danger); }
+    .good { color: var(--accent); }
+    ul, ol { color: #adbed2; padding-left: 20px; }
+    li + li { margin-top: 7px; }
+    table { width: 100%; border-collapse: collapse; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: #8ea2bd; background: #0c131d; font-size: 10px; }
+    td { color: #b9c7d9; }
+    tr:last-child td { border-bottom: 0; }
+    code { color: #8ee8d7; font-family: ui-monospace, monospace; }
+
+    .principle { position: relative; min-height: 175px; padding-top: 48px; }
+    .principle b { position: absolute; top: 16px; right: 18px; color: rgb(66 215 189 / 18%); font: 800 42px/1 ui-monospace, monospace; }
+    .principle strong { color: var(--text); font-size: 17px; }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--line);
+    }
+    .architecture article { min-height: 210px; padding: 22px; background: var(--surface); }
+    .architecture article:nth-child(2) { background: #111b27; }
+    .architecture strong { display: block; margin: 8px 0; font-size: 20px; }
+    .architecture span { color: var(--accent); font: 11px ui-monospace, monospace; }
+
+    .mockup-row { display: grid; grid-template-columns: minmax(280px, 390px) 1fr; gap: 34px; align-items: start; }
+    .phone {
+      position: sticky;
+      top: 18px;
+      width: min(100%, 390px);
+      min-height: 720px;
+      overflow: hidden;
+      border: 8px solid #202b39;
+      border-radius: 30px;
+      background: #0a1018;
+      box-shadow: 0 28px 75px rgb(0 0 0 / 50%);
+    }
+    .phone::before { position: absolute; z-index: 5; top: 7px; left: 50%; width: 76px; height: 5px; border-radius: 4px; background: #303c4d; content: ""; transform: translateX(-50%); }
+    .phone-head { display: flex; height: 57px; align-items: center; gap: 9px; padding: 14px 12px 7px; border-bottom: 1px solid var(--line); background: #121a25; }
+    .round { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border: 1px solid #35465c; border-radius: 4px; color: #b8c7d9; background: #0a111a; }
+    .phone-title { min-width: 0; flex: 1; }
+    .phone-title small { display: block; color: #6f819a; font: 8px ui-monospace, monospace; letter-spacing: .08em; }
+    .phone-title strong { display: block; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+    .runtime { width: 9px; height: 9px; border-radius: 50%; background: #50dfa6; box-shadow: 0 0 8px #50dfa6; }
+    .phone-body { padding-bottom: 112px; }
+    .source-strip { display: grid; margin: 10px; padding: 10px; border: 1px solid #2d4655; border-left: 3px solid var(--accent); border-radius: 3px; background: #0e1821; }
+    .source-strip small { color: #74879e; font: 8px ui-monospace, monospace; }
+    .source-strip strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .segmented { display: grid; margin: 10px; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .segment { padding: 11px 6px; border: 1px solid #314052; border-radius: 3px; color: #8392a7; background: #111923; font-size: 10px; font-weight: 800; text-align: center; }
+    .segment.on { border-color: #2b9e8a; color: #aaf4e7; background: #112b28; }
+    .compact-card { margin: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: #111923; }
+    .compact-card .mini-label { color: #718299; font-size: 8px; }
+    .option { display: flex; min-height: 50px; align-items: center; gap: 10px; margin-top: 7px; padding: 8px; border: 1px solid #2f4054; border-radius: 3px; }
+    .option.on { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+    .option i { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #38516c; color: var(--accent); font: 700 9px ui-monospace, monospace; }
+    .option span { display: grid; font-size: 11px; }
+    .option small { color: #73849b; font-size: 8px; }
+    .primary { margin: 12px 10px; padding: 13px; color: #06110f; background: linear-gradient(#68ead5, #37bea8); font-size: 11px; font-weight: 900; letter-spacing: .07em; text-align: center; }
+    .mini-progress { position: absolute; z-index: 4; right: 8px; bottom: 69px; left: 8px; display: flex; height: 34px; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid #354359; border-radius: 4px; background: rgb(16 24 35 / 96%); box-shadow: 0 8px 22px rgb(0 0 0 / 45%); font-size: 9px; }
+    .mini-progress i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 7px var(--amber); }
+    .mini-progress b { margin-left: auto; color: var(--accent); }
+    .bottom-nav { position: absolute; right: 0; bottom: 0; left: 0; display: grid; height: 64px; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: rgb(10 16 24 / 98%); }
+    .bottom-nav span { display: grid; place-items: center; align-content: center; gap: 2px; color: #718299; font-size: 8px; font-weight: 800; }
+    .bottom-nav span::before { color: #91a6bf; font-size: 16px; content: attr(data-icon); }
+    .bottom-nav span.on { color: var(--accent); box-shadow: inset 0 2px var(--accent); }
+
+    .transport { position: sticky; top: 0; z-index: 3; display: grid; min-height: 58px; align-items: center; padding: 8px 10px; grid-template-columns: 40px 34px 42px 1fr 42px; gap: 6px; border-bottom: 1px solid var(--line); background: rgb(10 16 24 / 96%); }
+    .play { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #2b8d7d; border-radius: 4px; color: var(--accent); background: #12312b; }
+    .seek { height: 5px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) 0 38%, #344152 38%); }
+    .transport small { color: #8496ac; font: 8px ui-monospace, monospace; }
+    .spectrum { height: 92px; margin: 0 10px; border: 1px solid #243348; background: linear-gradient(to top, rgb(66 215 189 / 17%), transparent), repeating-linear-gradient(90deg, transparent 0 11px, rgb(85 170 255 / 17%) 12px); }
+    .track-card { display: grid; min-height: 76px; margin: 7px 10px; padding: 9px; grid-template-columns: 22px 1fr auto; gap: 8px; border: 1px solid #28364a; border-left: 3px solid var(--accent); border-radius: 4px; background: #101824; }
+    .track-card .check { width: 18px; height: 18px; margin-top: 2px; border: 1px solid var(--accent); border-radius: 3px; background: rgb(66 215 189 / 25%); }
+    .wave { height: 22px; margin-top: 7px; background: repeating-linear-gradient(90deg, #43c8b1 0 2px, transparent 2px 5px); opacity: .7; }
+    .track-card strong { font-size: 11px; }
+    .track-card small { display: block; color: #71839a; font-size: 8px; }
+    .more { color: #9babc0; font-size: 18px; }
+    .volume { height: 4px; margin-top: 8px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) 0 74%, #344152 74%); }
+
+    .desktop-mock { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: #0a1018; box-shadow: var(--shadow); }
+    .desktop-top { display: flex; height: 50px; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--line); background: #131c27; }
+    .desktop-grid { display: grid; min-height: 410px; grid-template-columns: 230px minmax(340px, 1fr) 250px; gap: 1px; background: var(--line); }
+    .desktop-grid > div { padding: 12px; background: #0d141e; }
+    .desktop-grid > div:nth-child(2) { padding: 0; background: #0a1119; }
+    .screen-label { color: #8294ac; font-size: 9px; }
+    .desktop-center-tabs { display: flex; height: 39px; align-items: center; border-bottom: 1px solid var(--line); }
+    .desktop-center-tabs b { padding: 13px; color: var(--accent); font-size: 9px; box-shadow: inset 0 -2px var(--accent); }
+    .desktop-visual { display: grid; height: 370px; place-items: center; color: #52647b; background: repeating-linear-gradient(90deg, transparent 0 36px, rgb(66 215 189 / 5%) 37px); }
+    .job { margin-top: 10px; padding: 9px; border: 1px solid #304057; background: #111a26; }
+    .job-line { height: 4px; margin-top: 9px; background: linear-gradient(90deg, var(--accent) 72%, #344152 72%); }
+
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .flow span { padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; color: #c3d0df; background: var(--surface); }
+    .flow i { color: var(--accent); font-style: normal; }
+    .decision { border-color: rgb(255 200 87 / 45%) !important; color: #ffe0a0 !important; }
+    .priority { display: inline-grid; min-width: 28px; height: 22px; place-items: center; border-radius: 2px; color: #06110f; background: var(--accent); font: 800 10px ui-monospace, monospace; }
+    .priority.p1 { color: #2a1900; background: var(--amber); }
+    .priority.p2 { color: #e4eefc; background: #40516a; }
+    footer.doc-footer { padding: 30px 0; border-top: 1px solid var(--line); color: #718198; font: 11px ui-monospace, monospace; }
+
+    @media (max-width: 900px) {
+      .grid.three, .architecture { grid-template-columns: 1fr; }
+      .architecture article { min-height: auto; }
+      .mockup-row { grid-template-columns: 1fr; }
+      .phone { position: relative; top: 0; margin-inline: auto; }
+      .desktop-grid { grid-template-columns: 180px 1fr; }
+      .desktop-grid > div:last-child { display: none; }
+    }
+    @media (max-width: 620px) {
+      header.hero { min-height: 0; padding: 48px 20px; }
+      main { width: min(100% - 28px, 1180px); padding-top: 40px; }
+      section { margin-bottom: 56px; }
+      .grid { grid-template-columns: 1fr; }
+      table { display: block; overflow-x: auto; font-size: 13px; }
+      th, td { min-width: 150px; padding: 10px; }
+      .desktop-mock { display: none; }
+    }
+    @media print {
+      :root { --bg: #fff; --surface: #f6f8fb; --surface-2: #eef2f7; --inset: #fff; --line: #cad2dc; --text: #142033; --muted: #526176; }
+      body { background: white; }
+      header.hero { min-height: 0; padding: 30px 0; background: white; }
+      main { width: 100%; padding: 30px 0; }
+      section { break-inside: avoid; }
+      .phone, .desktop-mock, .card { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="eyebrow">MusicToTab · Informe de diseño · 28 agosto 2026</div>
+    <h1>Un estudio musical que cabe en una mano</h1>
+    <p>Propuesta de arquitectura adaptativa para operar separación, transcripción y reproducción compleja desde móvil sin degradar la experiencia de escritorio.</p>
+    <div class="hero-meta">
+      <span class="tag">Mobile first por tareas</span>
+      <span class="tag">Misma aplicación</span>
+      <span class="tag">Una superficie desplazable</span>
+      <span class="tag">Controles táctiles ≥ 44 px</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="resumen">
+      <h2>Decisión de diseño</h2>
+      <p class="lead">No se debe encoger el estudio de tres columnas. En móvil, MusicToTab debe convertirse en una aplicación orientada a tareas: <strong>Preparar</strong>, <strong>Pistas</strong> y <strong>Trabajos</strong>. Sólo una tarea ocupa la pantalla; el transporte y el trabajo activo permanecen accesibles. En escritorio, esas mismas tres áreas vuelven a convivir en paneles.</p>
+      <div class="callout"><strong>La unidad de continuidad no será el panel, sino el estado:</strong> proyecto, audio fuente, selección de pistas, posición de reproducción y trabajo activo se conservan al cambiar de vista u orientación.</div>
+      <div class="grid three">
+        <article class="card"><div class="metric bad">620 px<small>contenido actual dentro de 360 px</small></div><p>La lista del mezclador requiere desplazamiento horizontal y oculta controles.</p></article>
+        <article class="card"><div class="metric bad">30–38 px<small>botones actuales frecuentes</small></div><p>Por debajo del objetivo táctil de 44 × 44 px para acciones principales.</p></article>
+        <article class="card"><div class="metric bad">1.596 px<small>altura inicial del estudio en 390 × 844</small></div><p>Proceso, pistas y cola se apilan en una secuencia larga sin navegación contextual.</p></article>
+      </div>
+    </section>
+
+    <section id="diagnostico">
+      <h2>Diagnóstico crítico de la interfaz actual</h2>
+      <table>
+        <thead><tr><th>Área</th><th>Hallazgo medido</th><th>Consecuencia</th><th>Cambio necesario</th></tr></thead>
+        <tbody>
+          <tr><td>Shell del estudio</td><td>Escritorio: <code>240 / ≥500 / 270 px</code>. Móvil: los tres paneles pasan a bloque.</td><td>La adaptación altera la geometría, pero no la jerarquía; el usuario pierde el contexto del trabajo activo.</td><td>Navegación inferior móvil y paneles/drawers en tamaños intermedios.</td></tr>
+          <tr><td>Mezclador de audio</td><td>Fila mínima de <code>570 px</code>; lista interna de <code>620 px</code> dentro de <code>360 px</code>.</td><td>Acciones, volumen y exportación quedan fuera de pantalla.</td><td>Tarjeta móvil de dos niveles y menú de acciones por pista.</td></tr>
+          <tr><td>Transporte</td><td>Play, stop, tiempo, seek, pitch y estado compiten en una fila.</td><td>El seek pierde anchura y el pitch queda cortado.</td><td>Transporte móvil en dos niveles o controles secundarios en una hoja inferior.</td></tr>
+          <tr><td>Fuente/proceso</td><td>Panel mínimo de 520 px y modelo siempre expandido.</td><td>Se consume casi una pantalla antes de llegar a las pistas.</td><td>Resumen de fuente + divulgación progresiva; CTA persistente.</td></tr>
+          <tr><td>Cola</td><td>La cola se apila después de un área de pistas extensa.</td><td>El progreso deja de ser visible justo cuando más importa.</td><td>Miniestado flotante y vista Trabajos dedicada.</td></tr>
+          <tr><td>MIDI</td><td>Rack de 150 px + visual mínimo de 420 px en móvil.</td><td>La visualización nace desbordada; piano, tablatura y partitura no reciben el espacio central.</td><td>Selector de pistas horizontal y visualizador de ancho completo.</td></tr>
+          <tr><td>Proyecto nuevo</td><td>Formulario de 539 px de alto; acciones de proyecto de 30 px.</td><td>Creación densa y objetivos táctiles pequeños.</td><td>Creación en dos pasos y menú contextual de 44 px.</td></tr>
+          <tr><td>Tipografía</td><td>Numerosos textos funcionales entre 8 y 10 px visuales.</td><td>Legibilidad insuficiente en pantallas densas y a pleno sol.</td><td>Base funcional de 12–13 px; microtexto sólo para metadatos prescindibles.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="principios">
+      <h2>Principios que gobiernan la solución</h2>
+      <div class="grid three">
+        <article class="card principle"><b>01</b><strong>Una intención por pantalla</strong><p>Configurar, escuchar o supervisar. Nunca obligar a recorrer los tres contextos para completar una tarea.</p></article>
+        <article class="card principle"><b>02</b><strong>Estado siempre visible</strong><p>Reproducción y trabajo activo sobreviven al cambio de pestaña mediante controles compactos persistentes.</p></article>
+        <article class="card principle"><b>03</b><strong>Divulgación progresiva</strong><p>Velocidad, tono, descarga, mute y solo aparecen cuando son relevantes; no compiten siempre con Play.</p></article>
+        <article class="card principle"><b>04</b><strong>Un único scroll</strong><p>La vista activa controla el desplazamiento. Se eliminan listas horizontales accidentales y paneles anidados largos.</p></article>
+        <article class="card principle"><b>05</b><strong>Precisión táctil</strong><p>Objetivos de 44 px, separación de 8 px, estados visibles y ninguna acción dependiente sólo de hover.</p></article>
+        <article class="card principle"><b>06</b><strong>Continuidad entre tamaños</strong><p>Mismos componentes, vocabulario y estado. Cambia la composición, no el modelo mental.</p></article>
+      </div>
+    </section>
+
+    <section id="arquitectura">
+      <h2>Arquitectura de información propuesta</h2>
+      <div class="architecture">
+        <article><span>01 · PREPARAR</span><strong>Entrada y operación</strong><p>Audio fijo, separar o transcribir, motor, instrumento y fuente. Contiene la única acción primaria de generación.</p></article>
+        <article><span>02 · PISTAS</span><strong>Escucha y lectura</strong><p>Audio y transcripciones como subpestañas. Selección múltiple, transporte global y visualización enfocada.</p></article>
+        <article><span>03 · TRABAJOS</span><strong>Progreso e historial</strong><p>Trabajo activo, preparación de cómputo, fases musicales, cancelar, reanudar y limpieza del historial.</p></article>
+      </div>
+      <p>En escritorio, estas áreas son las columnas izquierda, central y derecha. En móvil, son tres destinos de navegación inferior. En tableta, Preparar es un panel lateral y Trabajos una hoja superpuesta.</p>
+    </section>
+
+    <section id="movil">
+      <h2>Diseño móvil: Preparar</h2>
+      <div class="mockup-row">
+        <div class="phone" aria-label="Wireframe móvil de la vista Preparar">
+          <div class="phone-head"><span class="round">‹</span><div class="phone-title"><small>PROJECT / 7279A08F</small><strong>Man in the mirror</strong></div><i class="runtime"></i><span class="round">•••</span></div>
+          <div class="phone-body">
+            <div class="source-strip"><small>AUDIO FUENTE · FIJO</small><strong>Man in the Mirror · funk cover.mp3</strong></div>
+            <div class="segmented"><div class="segment">SEPARAR</div><div class="segment on">TRANSCRIBIR</div></div>
+            <div class="compact-card"><span class="mini-label">TIPO DE TRANSCRIPCIÓN</span><div class="option on"><i>MS</i><span><b>Multiinstrumento</b><small>MuScriptor medium · GPU</small></span></div><div class="option"><i>1×</i><span><b>Monoinstrumento</b><small>Piano o guitarra</small></span></div></div>
+            <div class="primary">▶ INICIAR TRANSCRIPCIÓN</div>
+          </div>
+          <div class="mini-progress"><i></i><span>Preparando motores</span><b>18%</b></div>
+          <nav class="bottom-nav"><span class="on" data-icon="⚙">PREPARAR</span><span data-icon="♫">PISTAS</span><span data-icon="≡">TRABAJOS</span></nav>
+        </div>
+        <div>
+          <h3>Composición</h3>
+          <ul>
+            <li>Cabecera de 56 px: volver, nombre truncado, estado del runtime mediante punto y menú. Los chips técnicos pasan al menú “Información del sistema”.</li>
+            <li>El audio fuente queda en una banda compacta; formato y duración aparecen al tocarla, en una hoja inferior.</li>
+            <li>Separar/Transcribir usa un control segmentado. Las opciones subordinadas cambian debajo sin recargar ni desplazar la página.</li>
+            <li>Multiinstrumento continúa primero y seleccionado por defecto. El modelo técnico se presenta como metadato, no como decisión.</li>
+            <li>El botón de inicio queda adherido sobre la navegación inferior cuando el contenido excede una pantalla.</li>
+          </ul>
+          <h3>Trabajo activo</h3>
+          <p>Al iniciar, la vista cambia automáticamente a Trabajos. Si el usuario vuelve a Preparar o Pistas, queda una cápsula de progreso sobre la navegación. Al tocarla regresa al trabajo activo.</p>
+          <h3>Prevención de errores</h3>
+          <p>Las acciones destructivas usan el diálogo propio ya incorporado, que en móvil se presenta como hoja inferior. Cancelar un trabajo exige confirmación sólo cuando ya está ejecutándose; mientras está en cola se cancela directamente con posibilidad de deshacer durante cinco segundos.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="audio">
+      <h2>Diseño móvil: pistas de audio</h2>
+      <div class="mockup-row">
+        <div class="phone" aria-label="Wireframe móvil del mezclador">
+          <div class="phone-head"><span class="round">‹</span><div class="phone-title"><small>AUDIO TRACKS · 7</small><strong>Man in the mirror</strong></div><span class="round">•••</span></div>
+          <div class="phone-body">
+            <div class="transport"><span class="play">▶</span><span class="round">■</span><small>0:42</small><i class="seek"></i><small>3:48</small></div>
+            <div class="segmented"><div class="segment on">AUDIO · 7</div><div class="segment">MIDI · 7</div></div>
+            <div class="spectrum"></div>
+            <div class="track-card"><i class="check"></i><div><strong>Voz</strong><small>STEM · −1 dB</small><div class="wave"></div><div class="volume"></div></div><span class="more">⋮</span></div>
+            <div class="track-card" style="border-left-color:#55aaff"><i class="check"></i><div><strong>Piano</strong><small>STEM · −3 dB</small><div class="wave" style="background-image:repeating-linear-gradient(90deg,#55aaff 0 2px,transparent 2px 5px)"></div><div class="volume"></div></div><span class="more">⋮</span></div>
+            <div class="track-card" style="border-left-color:#a67cff"><i class="check"></i><div><strong>Bajo</strong><small>STEM · −2 dB</small><div class="wave" style="background-image:repeating-linear-gradient(90deg,#a67cff 0 2px,transparent 2px 5px)"></div><div class="volume"></div></div><span class="more">⋮</span></div>
+          </div>
+          <nav class="bottom-nav"><span data-icon="⚙">PREPARAR</span><span class="on" data-icon="♫">PISTAS</span><span data-icon="≡">TRABAJOS</span></nav>
+        </div>
+        <div>
+          <h3>Transporte persistente</h3>
+          <p>Play, stop, tiempo y seek ocupan la primera línea. Tono, restablecer tono y opciones del analizador se abren desde un botón de ajustes. La posición sigue siendo arbitraria y manipulable con el pulgar.</p>
+          <h3>Analizador</h3>
+          <p>El ecualizador real se conserva, pero reduce su altura a 88–104 px en vertical. Se puede expandir a pantalla completa. Mantiene color continuo por frecuencia y luminosidad por volumen.</p>
+          <h3>Tarjeta de pista</h3>
+          <ul>
+            <li>Primera línea: inclusión en mezcla, color, nombre, tipo/nivel y menú.</li>
+            <li>Segunda línea: waveform tocable para buscar dentro de la canción y volumen con valor accesible.</li>
+            <li>El menú contiene <strong>Silenciar</strong>, <strong>Solo</strong>, <strong>Transcribir esta pista</strong> y <strong>Descargar MP3</strong>. Se escriben las palabras completas; “M” y “S” quedan sólo en escritorio con tooltip.</li>
+            <li>Una pulsación sobre la tarjeta enfoca; la casilla decide si suena. Así se evita confundir selección visual y selección de mezcla.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="midi">
+      <h2>Diseño móvil: transcripciones MIDI</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Selección y foco</h3>
+          <p>Las pistas se muestran como chips desplazables bajo el transporte. Cada chip tiene un check de reproducción múltiple; tocar su nombre establece la pista enfocada para la visualización. Son estados distintos y visibles.</p>
+          <div class="flow"><span>☑ Voz</span><span style="border-color:var(--accent)">☑ Piano · foco</span><span>☐ Bajo</span><span>+3</span></div>
+        </article>
+        <article class="card">
+          <h3>Visualizador</h3>
+          <p>Ocupa todo el ancho restante. El selector Automático/Piano roll/Tablatura/Batería/Partitura se abre sobre el nombre de la pista. Descargar MIDI y PDF pasa al menú de la pista.</p>
+        </article>
+        <article class="card">
+          <h3>Piano roll</h3>
+          <p>En vertical se muestran 4–6 segundos y un teclado adaptado al rango activo, con opción “88 teclas”. Mano izquierda azul y derecha verde. El teclado queda fijado y se ilumina exactamente dentro de cada tecla.</p>
+        </article>
+        <article class="card">
+          <h3>Modo interpretación</h3>
+          <p>Un botón expande el visualizador. En horizontal se ocultan cabecera y navegación, se conserva el transporte mínimo y se dedica el resto a piano roll, tablatura, set de batería o partitura.</p>
+        </article>
+      </div>
+      <table style="margin-top:18px">
+        <thead><tr><th>Tipo</th><th>Vertical móvil</th><th>Horizontal / escritorio</th></tr></thead>
+        <tbody>
+          <tr><td>Piano</td><td>Roll vertical + teclado por rango activo; colores de manos.</td><td>88 teclas, ventana temporal mayor y leyenda completa.</td></tr>
+          <tr><td>Guitarra / bajo</td><td>Tablatura a ancho completo, zoom de 2–4 compases.</td><td>Más compases, nombres de cuerda y controles laterales.</td></tr>
+          <tr><td>Batería</td><td>Kit simplificado con piezas grandes y cola de golpes.</td><td>Kit completo y actividad histórica visible.</td></tr>
+          <tr><td>Voz</td><td>Partitura de un sistema con autoseguimiento.</td><td>Vista de página/sistemas y cursor sincronizado.</td></tr>
+          <tr><td>Piano en PDF</td><td colspan="2">Siempre dos pentagramas: clave de Sol para derecha y clave de Fa para izquierda.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="trabajos">
+      <h2>Diseño móvil: trabajos y progreso</h2>
+      <div class="flow">
+        <span>Iniciar operación</span><i>→</i><span class="decision">Trabajos activo</span><i>→</i><span>Preparación genérica</span><i>→</i><span>Pista/bloque real</span><i>→</i><span>Resultado</span><i>→</i><span>Pistas</span>
+      </div>
+      <div class="grid" style="margin-top:18px">
+        <article class="card"><h3>Trabajo activo</h3><p>Tarjeta expandida con tiempo transcurrido, porcentaje, barra, fase, mensaje y cancelar. Los mensajes de infraestructura siguen siendo neutros; los hitos musicales reales mantienen pista, bloque y ventanas restantes.</p></article>
+        <article class="card"><h3>Segundo plano</h3><p>Una cápsula compacta aparece en Preparar y Pistas. El badge de Trabajos muestra activos/fallidos. La finalización cambia automáticamente a Audio o MIDI sólo si el usuario continúa dentro del proyecto y no está interactuando con otro control.</p></article>
+        <article class="card"><h3>Historial</h3><p>Completados se agrupan bajo “Anteriores”. Borrar utiliza diálogo propio; las partituras conservadas se explican en el propio texto.</p></article>
+        <article class="card"><h3>Fallo y recuperación</h3><p>Error legible, detalle técnico plegado, Reanudar como acción principal y Borrar como secundaria destructiva. Nunca mostrar trazas largas en la tarjeta.</p></article>
+      </div>
+    </section>
+
+    <section id="desktop">
+      <h2>Compatibilidad con escritorio</h2>
+      <p class="lead">El rediseño no sacrifica la densidad útil del ordenador. Reutiliza los mismos bloques y los recompone: Preparar permanece a la izquierda, Pistas en el centro y Trabajos a la derecha.</p>
+      <div class="desktop-mock">
+        <div class="desktop-top"><strong>♫ MUSICTOTAB · MAN IN THE MIRROR</strong><span class="screen-label">GPU · CUDA &nbsp; ● ONLINE</span></div>
+        <div class="desktop-grid">
+          <div><span class="screen-label">01 · PREPARAR</span><div class="source-strip" style="margin:12px 0"><small>AUDIO FIJO</small><strong>Man in the Mirror.mp3</strong></div><div class="segmented" style="margin:8px 0"><div class="segment">SEPARAR</div><div class="segment on">TRANSCRIBIR</div></div><div class="option on"><i>MS</i><span><b>Multiinstrumento</b><small>MuScriptor medium</small></span></div><div class="primary" style="margin:12px 0">▶ INICIAR</div></div>
+          <div><div class="desktop-center-tabs"><b>PISTAS DE AUDIO · 7</b><b style="color:#8191a7;box-shadow:none">TRANSCRIPCIONES · 7</b></div><div class="desktop-visual">TRANSPORTE + VISUALIZADOR + LISTA</div></div>
+          <div><span class="screen-label">03 · TRABAJOS</span><div class="job"><strong>TRANSCRIPCIÓN</strong><div class="job-line"></div><p>Analizando bloque 3 · 72%</p></div></div>
+        </div>
+      </div>
+      <table style="margin-top:22px">
+        <thead><tr><th>Ancho disponible</th><th>Composición</th><th>Tratamiento</th></tr></thead>
+        <tbody>
+          <tr><td>≥ 1.200 px · ancho</td><td>Tres paneles simultáneos</td><td>240–280 px / centro flexible / 260–300 px. Paneles redimensionables opcionales.</td></tr>
+          <tr><td>900–1.199 px · compacto</td><td>Preparar + Pistas</td><td>Trabajos se convierte en rail/botón con badge y drawer derecho.</td></tr>
+          <tr><td>600–899 px · tableta</td><td>Pistas a pantalla completa</td><td>Preparar en drawer izquierdo, Trabajos en hoja derecha/inferior; transporte persistente.</td></tr>
+          <tr><td>&lt; 600 px · teléfono</td><td>Una tarea visible</td><td>Navegación inferior; hojas inferiores; tarjetas móviles; cero scroll horizontal.</td></tr>
+          <tr><td>Horizontal con altura &lt; 600 px</td><td>Modo interpretación</td><td>Cabecera mínima, visualizador dominante y transporte compacto superpuesto.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="proyectos">
+      <h2>Entrada y creación de proyectos</h2>
+      <div class="grid">
+        <article class="card"><h3>Pantalla de proyectos</h3><p>El listado va primero cuando ya existen proyectos. Cada fila completa abre el proyecto; fecha y tipo son secundarios. Renombrar y borrar pasan a un menú de 44 px. “Nuevo proyecto” es un botón primario visible, no un formulario permanente de 539 px.</p></article>
+        <article class="card"><h3>Creación en dos pasos</h3><ol><li><strong>Audio:</strong> seleccionar archivo y título sugerido desde el nombre.</li><li><strong>Confirmación:</strong> autorización obligatoria y métricas opcionales.</li></ol><p>Al finalizar abre Preparar. La elección separar/transcribir se realiza ya dentro del proyecto, coherente con la filosofía de audio único.</p></article>
+      </div>
+    </section>
+
+    <section id="sistema">
+      <h2>Modelo de componentes y estado</h2>
+      <table>
+        <thead><tr><th>Componente</th><th>Responsabilidad</th><th>Adaptación</th></tr></thead>
+        <tbody>
+          <tr><td><code>ProjectStudioShell</code></td><td>Proyecto, navegación y regiones</td><td>Grid de tres paneles ↔ una vista con bottom nav.</td></tr>
+          <tr><td><code>GlobalTransport</code></td><td>Play, stop, seek, tiempo, tono y velocidad</td><td>Fila completa ↔ fila primaria + hoja de ajustes.</td></tr>
+          <tr><td><code>TrackCollection</code></td><td>Selección múltiple, foco y orden</td><td>Fila de mezclador ↔ tarjeta móvil.</td></tr>
+          <tr><td><code>TrackActionsSheet</code></td><td>Mute, solo, transcribir y exportar</td><td>Botones inline ↔ hoja inferior contextual.</td></tr>
+          <tr><td><code>MidiVisualizer</code></td><td>Roll, tab, kit y partitura</td><td>Workbench con rack ↔ chips + escenario completo.</td></tr>
+          <tr><td><code>JobCenter</code></td><td>Trabajo activo e historial</td><td>Panel derecho ↔ destino de navegación + minicápsula.</td></tr>
+          <tr><td><code>AppDialog</code></td><td>Confirmación y entrada breve</td><td>Modal centrado ↔ bottom sheet bajo 600 px.</td></tr>
+        </tbody>
+      </table>
+      <p>La vista activa debe reflejarse en URL —por ejemplo <code>?view=prepare</code>, <code>?view=audio</code>, <code>?view=midi</code> o <code>?view=jobs</code>— para que Atrás funcione de forma natural y un enlace pueda restaurar el contexto. Posición, pistas seleccionadas, tono, velocidad y pista enfocada permanecen en estado compartido del proyecto.</p>
+    </section>
+
+    <section id="accesibilidad">
+      <h2>Accesibilidad y ergonomía</h2>
+      <div class="grid three">
+        <article class="card"><h3>Tacto</h3><ul><li>Objetivo mínimo 44 × 44 px.</li><li>8 px entre acciones incompatibles.</li><li>Safe areas con <code>env(safe-area-inset-*)</code>.</li></ul></article>
+        <article class="card"><h3>Lectura</h3><ul><li>Texto funcional ≥ 12 px.</li><li>Contraste AA.</li><li>Metadatos no dependen sólo del color.</li></ul></article>
+        <article class="card"><h3>Movimiento</h3><ul><li>Respeto a <code>prefers-reduced-motion</code>.</li><li>Sin saltos al llegar eventos.</li><li>Cursor MIDI continuo por <code>requestAnimationFrame</code>.</li></ul></article>
+        <article class="card"><h3>Audio</h3><ul><li>Estado Play/Pausa anunciado.</li><li>Valores de volumen y pitch legibles.</li><li>Parada envía all-notes-off.</li></ul></article>
+        <article class="card"><h3>Orientación</h3><ul><li>Nunca bloquear orientación.</li><li>Sugerir horizontal sólo para inmersión.</li><li>Restaurar posición al rotar.</li></ul></article>
+        <article class="card"><h3>Conectividad</h3><ul><li>Subidas reanudables en móvil.</li><li>Estado offline explícito.</li><li>No perder formularios al volver.</li></ul></article>
+      </div>
+    </section>
+
+    <section id="plan">
+      <h2>Plan de implementación recomendado</h2>
+      <table>
+        <thead><tr><th>Prioridad</th><th>Entrega</th><th>Contenido</th><th>Criterio de salida</th></tr></thead>
+        <tbody>
+          <tr><td><span class="priority">P0</span></td><td>Fundación responsive</td><td>Tokens de tamaño, safe areas, tipografía, 44 px, shell de 100dvh, eliminación de scroll horizontal y estado de vista en URL.</td><td>360 px sin desbordamiento del documento; un solo scroll por vista.</td></tr>
+          <tr><td><span class="priority">P0</span></td><td>Navegación y progreso</td><td>Bottom nav, drawers de tableta, minicápsula de trabajo y cambio automático a resultados.</td><td>Preparar/Pistas/Trabajos accesibles en un toque; progreso nunca queda oculto.</td></tr>
+          <tr><td><span class="priority p1">P1</span></td><td>Mezclador móvil</td><td>Transporte en capas, tarjetas de pista, menú contextual, analizador plegable.</td><td>Seleccionar varias pistas, seek, volumen, transcribir y exportar sin scroll horizontal.</td></tr>
+          <tr><td><span class="priority p1">P1</span></td><td>Laboratorio MIDI</td><td>Chips selección/foco, escenario completo, modo interpretación horizontal y descargas contextuales.</td><td>Cada tipo de instrumento es legible a 390 px y reproducible con selección múltiple.</td></tr>
+          <tr><td><span class="priority p2">P2</span></td><td>Proyectos y acabado</td><td>Lista primero, creación en dos pasos, AppDialog como sheet, estados offline y pruebas de accesibilidad.</td><td>Flujo completo con una mano y navegación atrás coherente.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="aceptacion">
+      <h2>Matriz mínima de aceptación</h2>
+      <div class="grid">
+        <article class="card"><h3>Dispositivos</h3><p>360×800, 390×844, 430×932, 768×1024, 1024×768, 1366×768 y 1920×1080; vertical y horizontal donde corresponda.</p></article>
+        <article class="card"><h3>Gestos y entrada</h3><p>Tacto, ratón, teclado y lector de pantalla. Seek y volumen no deben activar scroll. Menús funcionan sin hover.</p></article>
+        <article class="card"><h3>Escenarios</h3><p>Proyecto vacío, seis stems, siete MIDI, trabajo preparando GPU, ejecutando, fallido, cancelado y completado; nombres de archivo largos y canción de más de una hora.</p></article>
+        <article class="card"><h3>Rendimiento</h3><p>Sin re-render continuo de toda la lista durante playback. Canvas y MIDI usan animación aislada. Layout estable al llegar eventos SSE.</p></article>
+      </div>
+      <div class="callout"><strong>Definición de terminado:</strong> ningún control esencial queda fuera de la pantalla a 360 px, no existe desplazamiento horizontal del documento, una operación puede iniciarse en menos de tres decisiones y su progreso puede recuperarse desde cualquier vista con un toque.</div>
+    </section>
+
+    <footer class="doc-footer">MUSICTOTAB / RESPONSIVE PRODUCT DESIGN / PROPUESTA V1</footer>
+  </main>
+</body>
+</html>

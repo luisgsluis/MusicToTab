@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "dataset": {
+    "name": "REPLACE_WITH_AUTHORIZED_CORPUS",
+    "version": "1.0.0",
+    "license": "REPLACE_WITH_SPDX_OR_LICENSE_NAME",
+    "rights_basis": "REPLACE_WITH_CONTRACT_OR_PUBLIC_LICENSE_EVIDENCE",
+    "redistributable": false,
+    "source_url": null
+  },
+  "splits": {
+    "train": [],
+    "validation": [],
+    "test": ["piece-001"]
+  },
+  "items": [
+    {
+      "id": "piece-001",
+      "group_id": "composition-001",
+      "audio": {
+        "path": "audio/piece-001.wav",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "duration_seconds": 30.0,
+        "sample_rate": 44100
+      },
+      "annotations": "annotations/piece-001.json",
+      "tags": {
+        "genre": "rock",
+        "instrumentation": "full-band",
+        "difficulty": "medium",
+        "density": "dense",
+        "tempo_band": "medium",
+        "tuning": "standard",
+        "meter": "simple",
+        "mix_quality": "clean",
+        "synthetic": false
+      }
+    }
+  ]
+}

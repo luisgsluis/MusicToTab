@@ -1,0 +1,26 @@
+# Frontend Next.js para una Web App del mismo App Service Plan que la API.
+FROM node:22-alpine AS builder
+WORKDIR /app
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci
+COPY apps/web ./
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_AUTH_DISABLED=false
+ARG API_PROXY_TARGET
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_AUTH_DISABLED=$NEXT_PUBLIC_AUTH_DISABLED \
+    API_PROXY_TARGET=$API_PROXY_TARGET
+RUN npm run build
+
+FROM node:22-alpine AS runner
+ENV NODE_ENV=production \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+WORKDIR /app
+RUN addgroup -S mtt && adduser -S mtt -G mtt
+COPY --from=builder --chown=mtt:mtt /app/.next/standalone ./
+COPY --from=builder --chown=mtt:mtt /app/.next/static ./.next/static
+COPY --from=builder --chown=mtt:mtt /app/public ./public
+USER mtt
+EXPOSE 3000
+CMD ["node", "server.js"]

@@ -1,0 +1,17 @@
+{
+  "tempo_bpm": 120,
+  "notes": [
+    { "onset_seconds": 0.0, "pitch_midi": 64, "duration_seconds": 0.5 },
+    { "onset_seconds": 1.0, "pitch_midi": 67, "duration_seconds": 0.5 }
+  ],
+  "drums": [
+    { "onset_seconds": 0.5, "drum_class": "snare" }
+  ],
+  "beats": [
+    { "time_seconds": 0.0, "downbeat": true },
+    { "time_seconds": 0.5, "downbeat": false }
+  ],
+  "tablature": [
+    { "onset_seconds": 0.0, "pitch_midi": 64, "string": 2, "fret": 5 }
+  ]
+}

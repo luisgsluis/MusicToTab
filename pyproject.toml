@@ -1,0 +1,104 @@
+[project]
+name = "music-transcriber"
+version = "0.1.0"
+description = "Transcripción y arreglo musical desde MP3 — monorepo"
+requires-python = ">=3.12"
+dependencies = [
+    "mtt-api",
+    "mtt-orchestrator",
+    "mtt-core",
+    "mtt-model-adapters",
+    "mtt-notation-engine",
+    "mtt-music-schema",
+    "mtt-observability",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+mtt-api = { workspace = true }
+mtt-orchestrator = { workspace = true }
+mtt-core = { workspace = true }
+mtt-model-adapters = { workspace = true }
+mtt-notation-engine = { workspace = true }
+mtt-music-schema = { workspace = true }
+mtt-observability = { workspace = true }
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.workspace]
+members = [
+    "apps/api",
+    "services/orchestrator",
+    "packages/core",
+    "packages/model-adapters",
+    "packages/notation-engine",
+    "packages/music-schema",
+    "packages/observability",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+    "aiosqlite>=0.20",
+    "lxml>=5.3",
+]
+# Perfil `quality` CPU: BS-RoFormer 6-stem y Mel-Band RoFormer Lead/Rhythm.
+# Instalar aparte:  uv sync --group quality
+quality = [
+    "torch>=2.2",
+    "bs-roformer-infer==0.1.5",
+    "melband-roformer-infer==0.1.5",
+]
+# Imágenes GPU de fase 4: cada runtime instala sólo su backend neuronal. `quality` se conserva
+# para el entorno local CPU y para compatibilidad con la imagen monolítica de rollback.
+separation-gpu = [
+    "torch>=2.2",
+    "bs-roformer-infer==0.1.5",
+    "melband-roformer-infer==0.1.5",
+]
+azure = [
+    "aiohttp>=3.11",
+    "azure-identity>=1.24",
+    "azure-storage-blob>=12.26",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = [
+    "apps/api/tests",
+    "services/orchestrator/tests",
+    "packages/core/tests",
+    "packages/model-adapters/tests",
+    "packages/notation-engine/tests",
+    "packages/music-schema/tests",
+    "packages/observability/tests",
+    "tests/integration",
+    "tests/model-evaluation",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:librosa.*",
+    "ignore::UserWarning:librosa.*",
+]

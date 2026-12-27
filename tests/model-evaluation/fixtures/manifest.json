@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "dataset": {
+    "name": "MusicToTab synthetic smoke",
+    "version": "1.0.0",
+    "license": "CC0-1.0",
+    "rights_basis": "Datos numéricos sintéticos creados en este repositorio",
+    "redistributable": true,
+    "source_url": null
+  },
+  "splits": { "train": [], "validation": [], "test": ["synthetic-001"] },
+  "items": [
+    {
+      "id": "synthetic-001",
+      "group_id": "synthetic-composition-001",
+      "audio": {
+        "path": "audio/synthetic-001.wav",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "duration_seconds": 2.0,
+        "sample_rate": 22050
+      },
+      "annotations": "reference/synthetic-001.json",
+      "tags": {
+        "genre": "synthetic",
+        "instrumentation": "guitar-and-drums",
+        "difficulty": "easy",
+        "density": "sparse",
+        "tempo_band": "medium",
+        "tuning": "standard",
+        "meter": "simple",
+        "mix_quality": "clean",
+        "synthetic": true
+      }
+    }
+  ]
+}

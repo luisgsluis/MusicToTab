@@ -1,0 +1,38 @@
+# Coordinador CPU siempre disponible en el mismo App Service Plan B1 que la aplicación.
+# No contiene Torch ni pesos: sólo prepara audio, llama a Cloud Run y publica resultados.
+FROM python:3.12-slim@sha256:2c941e860699f878900b0edc2403613c234d4b32eda3cc9fa7036991a2a63c4a
+
+RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 /uv /uvx /bin/
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY packages ./packages
+COPY apps/api ./apps/api
+COPY services/orchestrator ./services/orchestrator
+
+RUN uv sync --frozen --no-dev --package mtt-orchestrator --group azure --no-editable \
+    && uv cache clean \
+    && python -c "import importlib.util; assert importlib.util.find_spec('torch') is None"
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    NUMBA_CACHE_DIR=/tmp/numba \
+    PORT=8000 \
+    MTT_QUEUE_BACKEND=database \
+    MTT_DATABASE_WORKER_JOB_FILTER=all \
+    MTT_WORKER_PREWARM_MODE=none \
+    MTT_WORKER_CAPABILITY_PROBE_ENABLED=false \
+    MTT_WORKER_MAX_JOBS=1
+
+# El coordinador solo lee el codigo instalado y escribe en /tmp. Evitar chown recursivo mantiene
+# pequena la capa final y acelera los reinicios del App Service B1.
+RUN useradd --create-home --uid 10001 mtt
+USER mtt
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"
+
+CMD ["sh", "-c", "exec uvicorn mtt_orchestrator.database_worker_service:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Análisis crítico de MusicToTab</title>
+  <style>
+    :root {
+      --ink: #172033;
+      --muted: #5f6b7a;
+      --paper: #fbfaf7;
+      --surface: #ffffff;
+      --surface-2: #f1f5f3;
+      --line: #d9dfdc;
+      --teal: #0b6b61;
+      --teal-dark: #084c47;
+      --teal-soft: #dff2ed;
+      --navy: #173d5b;
+      --amber: #a65d00;
+      --amber-soft: #fff1d9;
+      --red: #a73535;
+      --red-soft: #fde9e7;
+      --blue-soft: #e8f0f8;
+      --green: #39734c;
+      --green-soft: #e7f3e9;
+      --shadow: 0 18px 48px rgba(24, 47, 58, 0.09);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 5% 0%, rgba(11,107,97,.10), transparent 28rem),
+        linear-gradient(180deg, #f5f8f6 0, var(--paper) 38rem);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.62;
+    }
+    a { color: var(--teal-dark); text-underline-offset: 3px; }
+    a:hover { color: var(--teal); }
+    :focus-visible { outline: 3px solid rgba(11,107,97,.35); outline-offset: 3px; }
+
+    .shell {
+      width: min(1240px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 24px 0 72px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+      padding: 8px 2px 22px;
+      color: var(--muted);
+      font-size: .84rem;
+    }
+    .topbar strong { color: var(--teal-dark); letter-spacing: .04em; text-transform: uppercase; }
+    .print-button {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255,255,255,.8);
+      color: var(--ink);
+      padding: 8px 13px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(30px, 6vw, 68px);
+      border: 1px solid rgba(8,76,71,.14);
+      border-radius: 28px;
+      background: linear-gradient(135deg, #103d48 0%, #0b6b61 56%, #468b70 100%);
+      color: white;
+      box-shadow: var(--shadow);
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      width: 430px;
+      height: 430px;
+      right: -160px;
+      top: -210px;
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 50%;
+      box-shadow: 0 0 0 55px rgba(255,255,255,.04), 0 0 0 110px rgba(255,255,255,.025);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 16px;
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: #d7f3ec;
+    }
+    .eyebrow::before { content: ""; width: 28px; height: 2px; background: currentColor; }
+    h1, h2, h3 { line-height: 1.15; letter-spacing: -.025em; }
+    h1 { max-width: 850px; margin: 0; font-size: clamp(2.25rem, 5vw, 4.5rem); }
+    .hero .lede { max-width: 850px; margin: 22px 0 0; color: #e6f5f1; font-size: clamp(1.02rem, 2vw, 1.25rem); }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+    .hero-meta span { padding: 7px 11px; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; background: rgba(255,255,255,.08); font-size: .8rem; }
+
+    .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 30px; margin-top: 32px; align-items: start; }
+    .toc {
+      position: sticky;
+      top: 18px;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255,255,255,.82);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 22px rgba(24,47,58,.05);
+    }
+    .toc h2 { margin: 0 0 12px; font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+    .toc a { display: block; padding: 7px 9px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: .87rem; }
+    .toc a:hover { color: var(--teal-dark); background: var(--teal-soft); }
+
+    main { min-width: 0; }
+    .section {
+      margin-bottom: 26px;
+      padding: clamp(24px, 4vw, 42px);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255,255,255,.92);
+      box-shadow: 0 12px 34px rgba(24,47,58,.055);
+    }
+    .section > h2 { margin: 0 0 10px; font-size: clamp(1.55rem, 3vw, 2.2rem); color: var(--navy); }
+    .section-intro { max-width: 820px; margin: 0 0 24px; color: var(--muted); }
+    h3 { margin: 30px 0 10px; font-size: 1.18rem; color: var(--teal-dark); }
+    p { margin: 10px 0; }
+    ul, ol { padding-left: 1.25rem; }
+    li + li { margin-top: 7px; }
+    code {
+      padding: .08rem .34rem;
+      border: 1px solid #dce4e0;
+      border-radius: 5px;
+      background: #f3f6f4;
+      color: #274052;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: .84em;
+      overflow-wrap: anywhere;
+    }
+
+    .verdict {
+      display: grid;
+      grid-template-columns: 150px minmax(0,1fr);
+      gap: 24px;
+      align-items: center;
+      padding: 23px;
+      border-left: 5px solid var(--amber);
+      border-radius: 14px;
+      background: var(--amber-soft);
+    }
+    .score-ring {
+      display: grid;
+      place-items: center;
+      width: 126px;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: conic-gradient(var(--teal) 0 52%, rgba(255,255,255,.7) 52% 100%);
+      position: relative;
+    }
+    .score-ring::before { content: ""; position: absolute; inset: 10px; border-radius: inherit; background: var(--amber-soft); }
+    .score-ring span { position: relative; font-size: 2.15rem; font-weight: 850; color: var(--navy); }
+    .score-ring small { font-size: .72rem; color: var(--muted); }
+    .verdict h3 { margin: 0 0 8px; color: #6d4000; }
+
+    .score-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+    .score-card { padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+    .score-card .value { font-size: 1.65rem; font-weight: 850; color: var(--navy); }
+    .score-card h3 { margin: 4px 0 8px; font-size: .96rem; }
+    .score-card p { margin: 0; color: var(--muted); font-size: .82rem; }
+    .bar { height: 6px; margin: 12px 0 8px; background: #d9e2de; border-radius: 99px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; width: var(--score); background: linear-gradient(90deg, var(--teal), #78a987); }
+
+    .callout { padding: 18px 20px; border-radius: 13px; background: var(--blue-soft); border: 1px solid #cfddea; }
+    .callout strong { color: var(--navy); }
+    .callout.danger { background: var(--red-soft); border-color: #f1c7c1; }
+    .callout.danger strong { color: var(--red); }
+    .callout.success { background: var(--green-soft); border-color: #cce3d2; }
+
+    .finding { margin: 16px 0; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .finding-head { display: flex; gap: 12px; align-items: flex-start; }
+    .finding h3 { margin: 1px 0 7px; color: var(--ink); font-size: 1.04rem; }
+    .priority { flex: 0 0 auto; display: inline-block; padding: 4px 8px; border-radius: 7px; font-size: .7rem; font-weight: 850; letter-spacing: .06em; }
+    .p0 { color: #fff; background: var(--red); }
+    .p1 { color: #6d4000; background: #f3c96f; }
+    .p2 { color: var(--navy); background: #cfddea; }
+    .evidence { margin: 11px 0 0; padding: 10px 12px; border-left: 3px solid #9fb7ae; background: #f7f9f8; color: var(--muted); font-size: .84rem; }
+    .impact { margin-top: 10px; color: #5d3632; font-size: .91rem; }
+    .impact strong { color: var(--red); }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .mini-card { padding: 19px; border: 1px solid var(--line); border-radius: 14px; background: #fcfdfc; }
+    .mini-card h3 { margin: 0 0 8px; font-size: 1rem; }
+    .mini-card ul { margin-bottom: 0; }
+
+    .table-wrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 14px; }
+    table { width: 100%; border-collapse: collapse; min-width: 670px; background: white; }
+    th, td { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { color: var(--navy); background: #edf3f0; font-size: .78rem; text-transform: uppercase; letter-spacing: .045em; }
+    tr:last-child td { border-bottom: 0; }
+    td { font-size: .9rem; }
+    .status-pass, .status-fail, .status-note { display: inline-block; padding: 3px 7px; border-radius: 6px; font-size: .72rem; font-weight: 800; white-space: nowrap; }
+    .status-pass { color: #205c37; background: var(--green-soft); }
+    .status-fail { color: #8e2828; background: var(--red-soft); }
+    .status-note { color: #6f4a09; background: var(--amber-soft); }
+
+    .architecture { display: grid; grid-template-columns: 1fr auto 1.2fr auto 1fr; gap: 10px; align-items: stretch; margin: 22px 0; }
+    .arch-box { padding: 16px; border: 1px solid #bcd1c9; border-radius: 13px; background: var(--teal-soft); }
+    .arch-box strong { display: block; color: var(--teal-dark); }
+    .arch-box small { display: block; margin-top: 5px; color: var(--muted); }
+    .arrow { align-self: center; color: var(--teal); font-size: 1.4rem; font-weight: 900; }
+    .pool { display: grid; gap: 7px; }
+    .pool span { display: block; padding: 8px; border: 1px solid #d5dedb; border-radius: 8px; background: white; font-size: .82rem; }
+
+    .roadmap { position: relative; margin-top: 18px; }
+    .phase { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 20px; padding: 0 0 26px; }
+    .phase:last-child { padding-bottom: 0; }
+    .when { color: var(--teal-dark); font-weight: 850; }
+    .phase-body { padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: #fcfdfc; }
+    .phase-body h3 { margin: 0 0 9px; }
+    .phase-body ul { margin-bottom: 0; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .kpi { padding: 16px; border-radius: 13px; border: 1px solid var(--line); background: #f7faf8; }
+    .kpi strong { display: block; color: var(--teal-dark); }
+    .kpi span { display: block; margin-top: 5px; color: var(--muted); font-size: .83rem; }
+
+    .sources { columns: 2; column-gap: 28px; }
+    .sources li { break-inside: avoid; margin-bottom: 8px; }
+    .footnote { color: var(--muted); font-size: .82rem; }
+    .closing { padding: 24px; border-radius: 15px; background: linear-gradient(135deg, var(--navy), var(--teal-dark)); color: white; }
+    .closing h3 { color: white; margin-top: 0; }
+    .closing p { color: #dcece8; }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .toc { position: static; display: grid; grid-template-columns: repeat(2, 1fr); }
+      .toc h2 { grid-column: 1 / -1; }
+      .score-grid { grid-template-columns: repeat(2, 1fr); }
+      .architecture { grid-template-columns: 1fr; }
+      .arrow { transform: rotate(90deg); justify-self: center; }
+    }
+    @media (max-width: 640px) {
+      .shell { width: min(100% - 20px, 1240px); padding-top: 10px; }
+      .hero { border-radius: 20px; }
+      .layout { margin-top: 18px; }
+      .section { padding: 21px; }
+      .verdict { grid-template-columns: 1fr; }
+      .score-ring { width: 108px; }
+      .score-grid, .two-col, .kpi-grid, .toc { grid-template-columns: 1fr; }
+      .phase { grid-template-columns: 1fr; gap: 7px; }
+      .sources { columns: 1; }
+      .topbar .path { display: none; }
+    }
+    @media print {
+      @page { size: A4; margin: 14mm; }
+      body { background: white; font-size: 10.5pt; }
+      .shell { width: 100%; padding: 0; }
+      .topbar, .toc, .print-button { display: none !important; }
+      .hero { color: white; box-shadow: none; break-after: page; }
+      .layout { display: block; margin: 0; }
+      .section { box-shadow: none; background: white; break-inside: auto; margin: 0 0 10mm; }
+      .finding, .mini-card, .callout, .score-card, .phase-body { break-inside: avoid; }
+      .score-grid { grid-template-columns: repeat(4, 1fr); }
+      .architecture { grid-template-columns: 1fr auto 1.2fr auto 1fr; }
+      .arrow { transform: none; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <strong>Informe de revisión técnica y de producto</strong>
+      <span class="path">Repositorio: C:\MyData\MusicToTab</span>
+      <button class="print-button" type="button" onclick="window.print()">Imprimir / guardar PDF</button>
+    </div>
+
+    <header class="hero">
+      <p class="eyebrow">MusicToTab · análisis crítico</p>
+      <h1>Una base técnica prometedora, todavía sin evidencia suficiente para prometer “calidad”</h1>
+      <p class="lede">Evaluación del proyecto en cuatro ejes: plataforma tecnológica, separación de pistas, transcripción musical e interfaz de usuario. El foco está en riesgos verificables, impacto de producto y mejoras priorizadas.</p>
+      <div class="hero-meta">
+        <span>Fecha: 23 de agosto de 2026</span>
+        <span>Revisión de código + configuración + pruebas locales</span>
+        <span>118 pruebas descubiertas</span>
+        <span>Informe autocontenido</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="toc" aria-label="Contenido del informe">
+        <h2>Contenido</h2>
+        <a href="#resumen">1. Resumen ejecutivo</a>
+        <a href="#metodo">2. Método y evidencia</a>
+        <a href="#plataforma">3. Plataforma</a>
+        <a href="#separacion">4. Separación</a>
+        <a href="#transcripcion">5. Transcripción</a>
+        <a href="#interfaz">6. Interfaz</a>
+        <a href="#arquitectura">7. Arquitectura objetivo</a>
+        <a href="#evaluacion">8. Plan de calidad</a>
+        <a href="#roadmap">9. Hoja de ruta</a>
+        <a href="#criterios">10. Criterios de salida</a>
+        <a href="#fuentes">11. Evidencias</a>
+      </nav>
+
+      <main>
+        <section class="section" id="resumen">
+          <h2>1. Resumen ejecutivo</h2>
+          <p class="section-intro">El proyecto resuelve bien la forma del problema —canalización asíncrona, artefactos versionados, adaptadores intercambiables y edición sobre un esquema musical común—, pero aún no demuestra el nivel de calidad que comunica la interfaz.</p>
+
+          <div class="verdict">
+            <div class="score-ring" aria-label="Madurez global estimada 5,2 sobre 10"><span>5,2<small>/10</small></span></div>
+            <div>
+              <h3>Veredicto: MVP técnicamente coherente; no preparado todavía para una beta de calidad musical</h3>
+              <p>La arquitectura soporta evolucionar sin una reescritura, que es un activo real. El cuello de botella no es añadir más pantallas: es cerrar la brecha entre el perfil solicitado y el modelo realmente ejecutado, medir la calidad con audio real y convertir el editor en un flujo de corrección eficiente.</p>
+            </div>
+          </div>
+
+          <div class="score-grid" aria-label="Madurez por área">
+            <article class="score-card" style="--score:65%">
+              <div class="value">6,5</div><h3>Plataforma</h3><div class="bar"><span></span></div>
+              <p>Buen diseño del MVP; operación y entrega todavía frágiles.</p>
+            </article>
+            <article class="score-card" style="--score:45%">
+              <div class="value">4,5</div><h3>Separación</h3><div class="bar"><span></span></div>
+              <p>Demucs es una buena elección, pero no está garantizado ni medido.</p>
+            </article>
+            <article class="score-card" style="--score:45%">
+              <div class="value">4,5</div><h3>Transcripción</h3><div class="bar"><span></span></div>
+              <p>Cubre el flujo completo; ritmo, batería y validación limitan el resultado.</p>
+            </article>
+            <article class="score-card" style="--score:53%">
+              <div class="value">5,3</div><h3>Interfaz</h3><div class="bar"><span></span></div>
+              <p>Funcional y honesta en partes, pero aún es una consola técnica.</p>
+            </article>
+          </div>
+
+          <h3>Lo mejor del proyecto</h3>
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Decisiones con buena palanca</h3>
+              <ul>
+                <li>Esquema musical interno como fuente de verdad y adaptadores de modelos desacoplados.</li>
+                <li>Etapas idempotentes, reintentos, cancelación, reanudación y progreso por SSE.</li>
+                <li>Separación cara reutilizable entre trabajos e intervalos.</li>
+                <li>MusicXML compartido por visor y exportación, reduciendo duplicidad.</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Cobertura funcional ya existente</h3>
+              <ul>
+                <li>Subida firmada, almacenamiento de artefactos, stems, notas, tablatura y MIDI.</li>
+                <li>Perfiles rápido/calidad detrás de un contrato común.</li>
+                <li>Mapa de confianza, regeneración parcial y edición optimista.</li>
+                <li>117 pruebas locales superadas al usar un directorio temporal accesible.</li>
+              </ul>
+            </div>
+          </div>
+
+          <h3>Las cinco decisiones que más cambiarían el resultado</h3>
+          <ol>
+            <li><strong>Hacer explícito y verificable el modelo efectivo.</strong> Nunca prometer “quality” si el worker está ejecutando HPSS/CQT.</li>
+            <li><strong>Crear un banco de evaluación real.</strong> Separar afirmaciones de arquitectura de afirmaciones de precisión.</li>
+            <li><strong>Separar pools CPU y GPU.</strong> Limitar concurrencia de Demucs, precalentar modelos y dimensionar por recurso.</li>
+            <li><strong>Mejorar ritmo y batería antes de añadir más exportaciones.</strong> Un beat/downbeat incorrecto degrada toda la notación posterior.</li>
+            <li><strong>Rediseñar la revisión alrededor del audio.</strong> Forma de onda/piano roll, selección temporal, A/B y corrección directa.</li>
+          </ol>
+        </section>
+
+        <section class="section" id="metodo">
+          <h2>2. Método y evidencia</h2>
+          <p class="section-intro">La evaluación combina lectura del repositorio, trazado de la canalización completa y ejecución de verificaciones. Las puntuaciones son una valoración de madurez observada, no una medida científica de precisión musical.</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Comprobación</th><th>Resultado</th><th>Lectura crítica</th></tr></thead>
+              <tbody>
+                <tr><td>Pytest</td><td><span class="status-pass">117 pasan</span> <span class="status-note">1 omitida</span></td><td>Buena cobertura funcional. La prueba de Demucs queda protegida por disponibilidad; no valida calidad real.</td></tr>
+                <tr><td>Ruff</td><td><span class="status-pass">Correcto</span></td><td>Sin incidencias de lint Python.</td></tr>
+                <tr><td>mypy</td><td><span class="status-fail">7 errores</span></td><td>Falla en <code>arrangement.py</code> y <code>musicxml.py</code> por opcionales no estrechados. La CI actual no estaría verde.</td></tr>
+                <tr><td>ESLint / Next</td><td><span class="status-pass">Sin avisos</span></td><td>El comando <code>next lint</code> funciona, pero está deprecado y debe migrarse al CLI de ESLint.</td></tr>
+                <tr><td>Build Next.js</td><td><span class="status-note">No concluyente</span></td><td>Había un servidor de desarrollo activo usando el mismo <code>.next</code>; se detuvo la segunda compilación para no interferir con el entorno del usuario.</td></tr>
+                <tr><td>Git</td><td><span class="status-fail">Sin commit inicial</span></td><td>La rama <code>main</code> no tiene commits y todos los archivos aparecen sin seguimiento: riesgo inmediato de pérdida y sin trazabilidad.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout">
+            <strong>Alcance de las conclusiones.</strong> No se ejecutó Demucs sobre un corpus musical real, no se hizo una prueba de carga ni una sesión de usabilidad con músicos. Por tanto, el informe puede afirmar qué está implementado y qué riesgos existen, pero no asignar una precisión real al producto.
+          </div>
+        </section>
+
+        <section class="section" id="plataforma">
+          <h2>3. Plataforma tecnológica</h2>
+          <p class="section-intro">Next.js + FastAPI + PostgreSQL + Redis/arq + almacenamiento S3 compatible es una plataforma razonable para el producto. El problema principal no es la elección del stack, sino la diferencia entre el diseño local y una operación reproducible de modelos pesados.</p>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p0">P0</span><div><h3>El despliegue estándar no instala el perfil que la UI selecciona por defecto</h3><p>Los Dockerfiles ejecutan <code>uv sync --frozen --no-dev</code>, mientras que torch, Demucs y ONNX Runtime viven en el grupo <code>quality</code>. La pantalla, sin embargo, selecciona “Calidad (Demucs + Basic Pitch)” por defecto. El registro cae silenciosamente a HPSS/CQT/pYIN si faltan dependencias.</p></div></div>
+            <p class="evidence">Evidencia: <code>pyproject.toml:53</code>; <code>apps/api/Dockerfile:16</code>; <code>services/orchestrator/Dockerfile:16</code>; <code>registry.py:15–28, 62–78</code>; <code>projects/[id]/page.tsx:81, 376</code>.</p>
+            <p class="impact"><strong>Impacto:</strong> el usuario paga el coste temporal esperado de “calidad” y recibe un resultado rápido de menor calidad sin una advertencia inequívoca. Es una ruptura de confianza de producto.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p0">P0</span><div><h3>No existe todavía una línea base versionada</h3><p>Git informa que <code>main</code> no tiene commits y todo el árbol está sin seguimiento. La CI declarada no sustituye una historia de código auditable.</p></div></div>
+            <p class="evidence">Evidencia reproducible: <code>git status --short</code> muestra el repositorio completo como <code>??</code>; <code>git log</code> indica que la rama no tiene commits.</p>
+            <p class="impact"><strong>Impacto:</strong> sin recuperación, revisión por cambios, bisect, releases o garantía de que los artefactos evaluados corresponden a una versión.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>Un único worker mezcla cuatro trabajos concurrentes con cargas incompatibles</h3><p><code>max_jobs = 4</code> permite que separación, transcripción y publicación compartan proceso. Demucs carga el modelo en cada instancia y decide GPU automáticamente. No hay cola GPU, límite por VRAM, prioridad ni back-pressure específico.</p></div></div>
+            <p class="evidence">Evidencia: <code>worker.py:84–93</code>; <code>demucs.py:38</code>; un solo servicio <code>worker</code> en <code>docker-compose.yml</code>.</p>
+            <p class="impact"><strong>Impacto:</strong> latencias imprevisibles y riesgo de OOM cuando coinciden separaciones; los reintentos reducen un parámetro de segmento que Demucs no consume directamente.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>La CI declarada falla por tipos y la entrega de contenedores no es reproducible</h3><p><code>mypy</code> devuelve siete errores. Además, se usan imágenes <code>minio/minio:latest</code> y <code>ghcr.io/astral-sh/uv:latest</code>; Compose no incluye el frontend y la API ejecuta migraciones al arrancar cada réplica.</p></div></div>
+            <p class="evidence">Evidencia: <code>.github/workflows/ci.yml</code>; <code>docker-compose.yml:43</code>; ambos Dockerfiles; errores en <code>arrangement.py:125</code> y <code>musicxml.py:105–110</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>La sesión del navegador aumenta innecesariamente la superficie de exposición</h3><p>El JWT se conserva en <code>localStorage</code> y se envía como parámetro <code>?token=</code> para SSE. Un token en URL puede terminar en logs y herramientas de observabilidad; <code>localStorage</code> amplifica el impacto de una vulnerabilidad XSS.</p></div></div>
+            <p class="evidence">Evidencia: <code>apps/web/lib/api.ts:3–24</code>; <code>projects/[id]/page.tsx:101</code>; <code>editor/[trackId]/page.tsx:310</code>.</p>
+          </div>
+
+          <h3>Recomendaciones de plataforma</h3>
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Entrega y operación</h3>
+              <ul>
+                <li>Crear imágenes separadas <code>worker-cpu</code> y <code>worker-gpu</code>; la segunda instala explícitamente <code>--group quality</code> y hornea pesos/modelos con checksum.</li>
+                <li>Publicar una matriz de capacidades en <code>/readyz</code>: modelos, versión, dispositivo, memoria y perfil efectivo.</li>
+                <li>Fijar tags/digests, ejecutar como usuario no root, separar migraciones en un job y añadir web/reverse proxy/TLS al despliegue.</li>
+                <li>Dividir colas por recurso y fijar concurrencia Demucs a 1 por GPU hasta medir.</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Calidad de ingeniería</h3>
+              <ul>
+                <li>Crear el commit inicial y proteger <code>main</code> con Ruff, mypy, pytest, ESLint, build y build de imágenes obligatorios.</li>
+                <li>Migrar <code>next lint</code> a ESLint CLI y añadir tests de componentes/E2E (Playwright) para los cuatro flujos críticos.</li>
+                <li>Usar cookie de sesión <code>HttpOnly + Secure + SameSite</code> o un BFF; para progreso, fetch streaming con cabecera o ticket SSE corto de un solo uso.</li>
+                <li>Añadir SLOs: tiempo de cola, tiempo por minuto de audio, fallos/OOM, coste por canción y tasa de reintento.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="separacion">
+          <h2>4. Calidad de la separación de pistas</h2>
+          <p class="section-intro">El perfil <code>quality</code> toma una decisión técnicamente sólida al usar <code>htdemucs_6s</code> y stems dedicados de guitarra/piano. Sin embargo, el producto mide energía, no separación, y hoy no puede demostrar cuánto sangrado o distorsión introduce.</p>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p0">P0</span><div><h3>Las métricas actuales no miden calidad de separación</h3><p>Para cada stem solo se registran RMS y proporción de energía. Una pista puede tener energía plausible y, aun así, contener voz, batería o armónicos de otros instrumentos. No hay SI-SDR/SDR, interferencia, artefactos ni evaluación perceptual.</p></div></div>
+            <p class="evidence">Evidencia: <code>demucs.py:64–68</code> y <code>hpss.py:52–56</code>. <code>tests/model-evaluation/README.md</code> describe métricas futuras, pero no contiene implementación ni resultados.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>La degradación de perfil queda mal registrada al reutilizar stems</h3><p>Si se solicita <code>quality</code>, faltan sus dependencias y ya existe un stem HPSS, la rama de reutilización devuelve <code>effective_profile: quality</code> aunque <code>model</code> sea <code>hpss-fast</code>. La procedencia es internamente contradictoria.</p></div></div>
+            <p class="evidence">Evidencia: <code>separate.py:106–123</code>; <code>separator_identity()</code> puede devolver identidad HPSS para una petición quality.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>El perfil rápido no separa realmente cuatro fuentes</h3><p>HPSS crea batería a partir del componente percusivo, bajo mediante paso bajo y “voz” como una banda 300–3500 Hz. Guitarra/piano y cualquier contenido fuera de esas reglas se contaminan sistemáticamente. Es útil para verificar la canalización, no para juzgar el producto.</p></div></div>
+            <p class="evidence">Evidencia: <code>hpss.py</code> y la propia model card <code>docs/model-cards/fast-profile.md</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p2">P2</span><div><h3>Faltan controles de inferencia y validación de presencia</h3><p>Demucs admite <code>shifts</code> y <code>overlap</code>, pero la etapa no pasa opciones. Tampoco clasifica si el instrumento está ausente: un stem de baja energía se transcribe igualmente, generando posibles falsos positivos.</p></div></div>
+            <p class="evidence">Evidencia: <code>demucs.py:55–58</code>; <code>separate.py:61</code> invoca <code>model.separate(y, sr)</code> sin opciones.</p>
+          </div>
+
+          <h3>Mejora propuesta</h3>
+          <ol>
+            <li><strong>Garantía de ejecución:</strong> si se solicita <code>quality</code> y no está disponible, fallar con mensaje accionable o requerir consentimiento explícito para degradar. Mostrar <em>solicitado → efectivo</em> en cada trabajo.</li>
+            <li><strong>Evaluación offline:</strong> comparar HPSS, htdemucs/htdemucs_6s y al menos una variante/ensemble sobre mezclas reales, por género y densidad.</li>
+            <li><strong>Control de bleed:</strong> añadir métricas de fuga entre stems, detección de instrumento presente y un umbral de “stem no fiable”.</li>
+            <li><strong>Optimización orientada a transcripción:</strong> elegir el separador por la mejora en F1 de notas final, no solo por SI-SDR. A veces un stem perceptualmente peor transcribe mejor.</li>
+            <li><strong>Interacción:</strong> mezclador A/B con original y stems, mute/solo/volumen, y botón “usar mezcla original” cuando la separación empeore un intervalo.</li>
+          </ol>
+        </section>
+
+        <section class="section" id="transcripcion">
+          <h2>5. Calidad de la transcripción</h2>
+          <p class="section-intro">Basic Pitch vía ONNX aporta una base razonable para piano/guitarra/bajo. La calidad final, sin embargo, depende tanto del beat grid, la batería y la cuantización como del detector de notas; ahí están las limitaciones más serias.</p>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p0">P0</span><div><h3>La afirmación de precisión se apoya casi solo en señales sintéticas</h3><p>Las pruebas de Basic Pitch usan acordes de senos con segundo armónico; las model cards declaran mejoras, pero no hay corpus real, intervalos de confianza, comparación contra baseline ni resultados versionados.</p></div></div>
+            <p class="evidence">Evidencia: <code>test_basic_pitch.py</code>; <code>docs/model-cards/quality-profile.md</code>; <code>tests/model-evaluation/README.md</code> contiene una sola descripción.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>“Quality” no mejora la batería</h3><p>La batería usa el mismo detector de onsets por bandas en ambos perfiles. Solo distingue bombo, caja y charles abierto/cerrado; no cubre toms, crash o ride y la clasificación depende de bandas solapadas, no de timbre aprendido.</p></div></div>
+            <p class="evidence">Evidencia: <code>registry.py:67–68</code>; <code>drums_onset.py</code>; model cards fast/quality.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>El modelo temporal musical asume una canción constante en 4/4</h3><p>Se detecta un único tempo global; el numerador es 4 por defecto y el denominador siempre 4. No hay cambios de tempo/compás ni un modelo robusto de downbeat. Cualquier error de pulso se propaga a compases, duración, tablatura, MIDI, MusicXML y metrónomo.</p></div></div>
+            <p class="evidence">Evidencia: <code>rhythm.py:40, 47–49, 82–97</code>; <code>analyze.py</code>; <code>postprocess.py:99–106</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>El decodificador Basic Pitch está simplificado y sin calibración</h3><p>Identifica onset/frame por la media de activación, usa umbrales globales fijos, ignora contornos y pitch bends, y recorta rangos por instrumento. Son decisiones razonables de MVP, pero requieren calibración por instrumento, género y calidad del stem.</p></div></div>
+            <p class="evidence">Evidencia: <code>basic_pitch_nn.py:41–46, 91–97, 131–196</code>. El ONNX tiene las tres salidas esperadas (88/88/264), pero la tercera no se utiliza.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>Una opción pública de notación no tiene efecto</h3><p>La UI envía <code>preserve_microtiming: false</code> y el esquema la acepta, pero no hay ninguna lectura posterior de ese campo. El usuario/API puede creer que controla una propiedad que actualmente se ignora.</p></div></div>
+            <p class="evidence">Evidencia: las únicas referencias están en <code>schemas.py:79</code>, <code>projects/[id]/page.tsx:198</code> y una prueba del contrato.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p2">P2</span><div><h3>La confianza no está calibrada</h3><p>La UI toma el mínimo entre confianzas de onset, pitch y duración y aplica umbrales fijos. Es útil como heurística visual, pero no equivale a probabilidad de que una nota sea correcta ni permite comparar modelos.</p></div></div>
+            <p class="evidence">Evidencia: <code>apps/web/lib/score.ts:47–52</code>; las confianzas proceden de reglas distintas en pYIN, CQT, Basic Pitch y batería.</p>
+          </div>
+
+          <h3>Orden recomendado de mejora</h3>
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Primero: estructura musical</h3>
+              <ul>
+                <li>Integrar un modelo de beat/downbeat capaz de tempo local y compases alternativos.</li>
+                <li>Construir un mapa de tempo y cuantización por segmento, con pickup y swing.</li>
+                <li>Hacer efectivo <code>preserve_microtiming</code> o retirarlo hasta implementarlo.</li>
+                <li>Permitir al usuario corregir BPM, primer downbeat y compás antes de cuantizar.</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Después: detectores por instrumento</h3>
+              <ul>
+                <li>Batería neuronal multiclase y fallback por bandas solo para modo rápido.</li>
+                <li>Umbrales calibrados por instrumento y búsqueda de hiperparámetros en validación.</li>
+                <li>Decodificación que aproveche contours/pitch bends y reglas de repetición/legato.</li>
+                <li>Ensemble o segunda pasada solo en notas dudosas, no en toda la canción.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="interfaz">
+          <h2>6. Interfaz de usuario</h2>
+          <p class="section-intro">La UI demuestra muchas capacidades, pero las presenta como una sucesión de tarjetas, tablas, controles nativos y datos técnicos. Para un músico, la tarea central es escuchar, localizar un error y corregirlo con el mínimo número de acciones.</p>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p0">P0</span><div><h3>La interfaz afirma conservar revisiones que el backend sobrescribe</h3><p>El editor dice “Editar crea una nueva revisión (la anterior se conserva)”. El endpoint incrementa el número de revisión sobre el mismo registro, borra sus eventos y deja <code>parent_id = null</code>. El helper de versiones elimina las anteriores.</p></div></div>
+            <p class="evidence">Evidencia: <code>editor/[trackId]/page.tsx:514–516</code>; <code>tracks.py:385–448</code>; <code>packages/core/versions.py</code>.</p>
+            <p class="impact"><strong>Impacto:</strong> expectativa falsa de deshacer/recuperar. Un error de edición puede ser irreversible desde la aplicación.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>El editor muestra la partitura, pero la edición real ocurre en una tabla</h3><p>OSMD renderiza y mueve un cursor, pero no hay selección o manipulación directa de notas, piano roll ni forma de onda. La UI permite transponer, cambiar duración, editar cuerda/traste y borrar; no ofrece inserción, ajuste de onset, velocidad o drag temporal aunque la API soporte operaciones más ricas.</p></div></div>
+            <p class="evidence">Evidencia: <code>editor/[trackId]/page.tsx:103–127, 242–285, 519–614</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>La sincronización audio-partitura es aproximada</h3><p>Al reproducir, el cursor se reinicia y avanza cada medio pulso mediante <code>setInterval</code>; no se posiciona con <code>currentTime</code>, seeking, anacrusas o mapa de tempo. El metrónomo también usa <code>setInterval</code> en vez del reloj de Web Audio.</p></div></div>
+            <p class="evidence">Evidencia: <code>editor/[trackId]/page.tsx:176–229</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p1">P1</span><div><h3>El flujo principal no explica estados ni degradaciones de forma accionable</h3><p>La página expone nombres de etapas en inglés, modelo, checksum y estados internos. No muestra perfil efectivo, estimación de tiempo, posición en cola, calidad esperada, instrumento ausente o razón clara para revisar un tramo.</p></div></div>
+            <p class="evidence">Evidencia: <code>projects/[id]/page.tsx:398–539</code>.</p>
+          </div>
+
+          <div class="finding">
+            <div class="finding-head"><span class="priority p2">P2</span><div><h3>Responsive, accesibilidad y consistencia visual son mínimos</h3><p>Solo existe una media query de impresión; gran parte del layout está inline, con filas flex y una tabla ancha. Se usan <code>window.prompt</code>/<code>confirm</code>, no hay estados <code>aria-live</code>, foco visible definido por la aplicación, navegación móvil ni patrón consistente para diálogos destructivos.</p></div></div>
+            <p class="evidence">Evidencia: <code>globals.css</code>; diez usos de prompt/confirm; controles densos en las páginas de proyecto y editor.</p>
+          </div>
+
+          <h3>Propuesta de experiencia</h3>
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Flujo de creación</h3>
+              <ol>
+                <li>Subir con drag &amp; drop, progreso, límites y validación inmediata.</li>
+                <li>Elegir instrumentos y objetivo (“borrador rápido” / “partitura para editar”).</li>
+                <li>Mostrar coste/tiempo, capacidad real del worker y qué modelos se ejecutarán.</li>
+                <li>Al terminar, llevar directamente a “Revisar 23 eventos dudosos”.</li>
+              </ol>
+            </div>
+            <div class="mini-card">
+              <h3>Espacio de revisión</h3>
+              <ol>
+                <li>Forma de onda + piano roll/percusión alineados; partitura como segunda vista.</li>
+                <li>Mezclador original/stem, bucle por selección y atajos de teclado.</li>
+                <li>Corrección directa: arrastrar onset/duración/altura, insertar, dividir y fusionar.</li>
+                <li>Cola de baja confianza ordenada por impacto, con aceptar/corregir/ignorar.</li>
+              </ol>
+            </div>
+          </div>
+          <div class="callout success" style="margin-top:16px"><strong>Conservar:</strong> el mapa de confianza, la regeneración por intervalo y la separación entre eventos y render MusicXML son buenos fundamentos. Conviene rediseñar su interacción, no eliminarlos.</div>
+        </section>
+
+        <section class="section" id="arquitectura">
+          <h2>7. Arquitectura objetivo recomendada</h2>
+          <p class="section-intro">No hace falta reemplazar FastAPI, Next.js ni PostgreSQL. La mejora clave es hacer explícitas las capacidades de ejecución y separar cargas por recurso.</p>
+
+          <div class="architecture" aria-label="Arquitectura objetivo simplificada">
+            <div class="arch-box"><strong>Web / BFF</strong><small>Sesión HttpOnly, subida, editor, streaming de progreso</small></div>
+            <div class="arrow">→</div>
+            <div class="arch-box"><strong>API + orquestación durable</strong><small>PostgreSQL como estado, Redis como transporte, matriz de capacidades y perfil efectivo</small></div>
+            <div class="arrow">→</div>
+            <div class="arch-box pool"><strong>Pools especializados</strong><span>CPU · preproceso/análisis/notación</span><span>GPU · Demucs, concurrencia limitada</span><span>CPU/GPU · transcripción por modelo</span></div>
+          </div>
+
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Contrato de ejecución por etapa</h3>
+              <ul>
+                <li><code>requested_profile</code>, <code>effective_profile</code>, modelo, hash de pesos y dispositivo obligatorios.</li>
+                <li>Fallo explícito o consentimiento antes de degradar.</li>
+                <li>Artefactos indexados también por parámetros reales de inferencia.</li>
+                <li>Heartbeat con progreso del modelo cuando sea posible, no solo una curva temporal.</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Observabilidad útil para producto</h3>
+              <ul>
+                <li>Tiempo de cola y proceso por etapa/minuto de audio.</li>
+                <li>Perfil solicitado vs. efectivo y razón de fallback.</li>
+                <li>Distribución de confianza y porcentaje de eventos editados.</li>
+                <li>OOM, reintentos, cancelaciones y regresiones por versión de modelo.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="evaluacion">
+          <h2>8. Plan de evaluación de calidad</h2>
+          <p class="section-intro">La prioridad es convertir “parece mejor” en una decisión reproducible. Cada cambio de modelo o decodificador debe producir un informe comparable y bloquear regresiones importantes.</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Capa</th><th>Dataset sugerido</th><th>Métricas mínimas</th><th>Corte necesario</th></tr></thead>
+              <tbody>
+                <tr><td>Separación</td><td>MUSDB18-HQ/MoisesDB o corpus licenciado equivalente; estratificar por género y densidad.</td><td>SI-SDR/SDR por stem, bleed, energía residual, preferencia auditiva ciega.</td><td>Demostrar mejora frente a HPSS y ausencia de regresión grave en el instrumento objetivo.</td></tr>
+                <tr><td>Piano</td><td>MAESTRO + grabaciones mezcladas propias con referencia MIDI.</td><td>F1 de nota con onset; F1 con offset; error de duración y velocidad.</td><td>Resultados por densidad polifónica y por calidad del stem.</td></tr>
+                <tr><td>Guitarra/bajo</td><td>GuitarSet, MedleyDB/Slakh o corpus propio licenciado.</td><td>Pitch/onset F1, octavas, legato, dobles notas, tablatura tocable.</td><td>Comparar Basic Pitch, pYIN/CQT y transcripción sobre mezcla vs. stem.</td></tr>
+                <tr><td>Batería</td><td>ENST-Drums u otro corpus multiclase con audio real.</td><td>F1 por clase, macro-F1, simultaneidad, confusión ride/crash/hat.</td><td>El perfil quality debe ser materialmente mejor que el detector por bandas.</td></tr>
+                <tr><td>Ritmo/notación</td><td>Conjunto con tempi variables, swing, anacrusas y compases distintos.</td><td>Beat/downbeat F1, error de tempo, error de compás, operaciones de corrección por minuto.</td><td>Evaluar la partitura final, no solo eventos en segundos.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi"><strong>Precisión</strong><span>F1 y error por instrumento, género, densidad y perfil efectivo.</span></div>
+            <div class="kpi"><strong>Corrección humana</strong><span>Minutos de edición por minuto de audio y porcentaje de eventos modificados.</span></div>
+            <div class="kpi"><strong>Rendimiento</strong><span>Tiempo y coste por minuto, p50/p95, memoria máxima y fallos.</span></div>
+            <div class="kpi"><strong>Calibración</strong><span>Error de calibración de confianza: un 0,8 debe aproximarse a 80% de acierto.</span></div>
+            <div class="kpi"><strong>Robustez</strong><span>Resultados con stems contaminados, afinación desviada, ruido y audio comprimido.</span></div>
+            <div class="kpi"><strong>Experiencia</strong><span>Tiempo hasta primera partitura útil y éxito en tareas de músicos reales.</span></div>
+          </div>
+
+          <h3>Disciplina experimental</h3>
+          <ul>
+            <li>Versionar manifest de dataset, commit, parámetros, modelo/pesos y entorno.</li>
+            <li>Separar train/validation/test y conservar un conjunto de regresión intocable.</li>
+            <li>Reportar media, dispersión y resultados por segmento; no solo un agregado global.</li>
+            <li>Reproducir la evaluación desde CI nocturna o un workflow GPU, con artefacto HTML/JSON.</li>
+            <li>A/B ciego con músicos para decidir si una mejora métrica reduce realmente el trabajo de corrección.</li>
+          </ul>
+        </section>
+
+        <section class="section" id="roadmap">
+          <h2>9. Hoja de ruta priorizada</h2>
+          <p class="section-intro">El orden propuesto reduce primero el riesgo de confianza y trazabilidad; después mejora calidad y, por último, acelera la edición.</p>
+
+          <div class="roadmap">
+            <div class="phase">
+              <div class="when">0–2 semanas</div>
+              <div class="phase-body"><h3>Estabilizar la promesa</h3><ul>
+                <li>Crear commit inicial, corregir mypy y activar protecciones de CI.</li>
+                <li>Construir imagen quality real y matriz de capacidades; eliminar fallback silencioso.</li>
+                <li>Corregir <code>effective_profile</code> al reutilizar stems y mostrarlo en UI.</li>
+                <li>Corregir el texto/historial de revisiones: implementar undo real o comunicar guardado destructivo.</li>
+                <li>Retirar o implementar <code>preserve_microtiming</code>.</li>
+              </ul></div>
+            </div>
+            <div class="phase">
+              <div class="when">3–6 semanas</div>
+              <div class="phase-body"><h3>Medir y mejorar el núcleo musical</h3><ul>
+                <li>Banco real v1 con separación, notas, batería y ritmo; informe reproducible.</li>
+                <li>Pool GPU con concurrencia controlada, cache/prewarm de modelos y métricas de recursos.</li>
+                <li>Modelo de batería multiclase y mejora de beat/downbeat/tempo map.</li>
+                <li>Calibración de Basic Pitch por instrumento y detección de instrumento ausente.</li>
+              </ul></div>
+            </div>
+            <div class="phase">
+              <div class="when">7–12 semanas</div>
+              <div class="phase-body"><h3>Convertirlo en una herramienta para músicos</h3><ul>
+                <li>Workspace de revisión con waveform/piano roll, mezclador A/B y selección de intervalos.</li>
+                <li>Edición completa: insertar, arrastrar, dividir, fusionar, velocidad, articulación y atajos.</li>
+                <li>Sincronización por tiempo real del audio, mapa de tempo y metrónomo con scheduler Web Audio.</li>
+                <li>Pruebas de usabilidad, responsive/accessibility y telemetría de correcciones.</li>
+              </ul></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="criterios">
+          <h2>10. Criterios de salida recomendados</h2>
+          <p class="section-intro">Antes de llamar “beta de calidad” al producto, estos criterios deberían ser verificables en una versión etiquetada.</p>
+
+          <div class="two-col">
+            <div class="mini-card">
+              <h3>Bloqueantes técnicos</h3>
+              <ul>
+                <li>Repositorio con historia y CI completamente verde.</li>
+                <li>Perfil quality presente en la imagen desplegada y probado en readiness.</li>
+                <li>Cero fallback silencioso; procedencia completa y coherente.</li>
+                <li>Colas CPU/GPU y límites de concurrencia con prueba de carga.</li>
+                <li>Sesión sin JWT persistente en localStorage ni token duradero en URL.</li>
+              </ul>
+            </div>
+            <div class="mini-card">
+              <h3>Bloqueantes de producto/calidad</h3>
+              <ul>
+                <li>Informe de benchmark con audio real y baseline congelada.</li>
+                <li>Quality mejora de forma demostrable el resultado final por instrumento.</li>
+                <li>Corrección de primer downbeat, tempo/compás y notas desde la UI.</li>
+                <li>Undo/historial real o lenguaje inequívoco sobre sobrescritura.</li>
+                <li>Prueba con músicos: completar revisión/exportación sin asistencia técnica.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="closing" style="margin-top:18px">
+            <h3>Conclusión</h3>
+            <p>MusicToTab no necesita un cambio radical de stack. Necesita disciplina de producto alrededor de la verdad del modelo ejecutado, evidencia cuantitativa y una interfaz centrada en corregir audio. Si se resuelven esos tres frentes, la arquitectura actual puede sostener una evolución seria; si no, el proyecto corre el riesgo de parecer completo por número de funciones mientras la calidad musical y la confianza del usuario quedan sin demostrar.</p>
+          </div>
+        </section>
+
+        <section class="section" id="fuentes">
+          <h2>11. Índice de evidencias del repositorio</h2>
+          <p class="section-intro">Archivos examinados con mayor peso en las conclusiones. Las rutas son relativas a <code>C:\MyData\MusicToTab</code>.</p>
+          <ul class="sources">
+            <li><code>README.md</code> y <code>PLAN.md</code></li>
+            <li><code>pyproject.toml</code> y <code>uv.lock</code></li>
+            <li><code>docker-compose.yml</code></li>
+            <li><code>.github/workflows/ci.yml</code></li>
+            <li><code>apps/api/Dockerfile</code></li>
+            <li><code>services/orchestrator/Dockerfile</code></li>
+            <li><code>packages/model-adapters/.../registry.py</code></li>
+            <li><code>packages/model-adapters/.../separation/demucs.py</code></li>
+            <li><code>packages/model-adapters/.../separation/hpss.py</code></li>
+            <li><code>packages/model-adapters/.../transcription/basic_pitch_nn.py</code></li>
+            <li><code>packages/model-adapters/.../transcription/drums_onset.py</code></li>
+            <li><code>packages/model-adapters/.../analysis/rhythm.py</code></li>
+            <li><code>services/orchestrator/.../pipeline.py</code></li>
+            <li><code>services/orchestrator/.../stages/separate.py</code></li>
+            <li><code>services/orchestrator/.../stages/transcribe.py</code></li>
+            <li><code>services/orchestrator/.../stages/postprocess.py</code></li>
+            <li><code>services/orchestrator/.../worker.py</code></li>
+            <li><code>packages/notation-engine/.../quantize.py</code></li>
+            <li><code>packages/core/.../versions.py</code></li>
+            <li><code>apps/api/.../routers/tracks.py</code></li>
+            <li><code>apps/web/app/projects/[id]/page.tsx</code></li>
+            <li><code>apps/web/app/projects/[id]/editor/[trackId]/page.tsx</code></li>
+            <li><code>apps/web/lib/api.ts</code> y <code>score.ts</code></li>
+            <li><code>apps/web/app/globals.css</code></li>
+            <li><code>docs/model-cards/*.md</code></li>
+            <li><code>tests/model-evaluation/README.md</code></li>
+            <li><code>packages/model-adapters/tests/*.py</code></li>
+            <li><code>tests/integration/test_pipeline_e2e.py</code></li>
+          </ul>
+          <p class="footnote">Nota: la primera ejecución de pytest falló por permisos del directorio temporal global del entorno. Al repetirla con <code>--basetemp</code> dentro del workspace y sin caché, el resultado fue 117 pruebas aprobadas y 1 omitida. Este incidente no se atribuye al código del proyecto.</p>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

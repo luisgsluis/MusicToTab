@@ -1,0 +1,1965 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Documento de diseño técnico para una aplicación que convierte canciones en MP3 en partituras y tablaturas de piano, guitarra, bajo y batería.">
+  <title>Documento de diseño — Transcripción musical desde MP3</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --surface: #ffffff;
+      --surface-2: #f0f4f8;
+      --text: #172033;
+      --muted: #61708a;
+      --line: #d8e0ea;
+      --accent: #315efb;
+      --accent-2: #6d3df2;
+      --accent-soft: #e9efff;
+      --success: #0d8a5f;
+      --warning: #b86900;
+      --danger: #bd2c2c;
+      --code-bg: #111827;
+      --code-text: #e5eefc;
+      --shadow: 0 16px 42px rgba(33, 46, 78, 0.10);
+      --radius: 18px;
+      --radius-sm: 11px;
+      --max: 1420px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1020;
+      --surface: #121a2b;
+      --surface-2: #182238;
+      --text: #edf2ff;
+      --muted: #a8b4ca;
+      --line: #2a3852;
+      --accent: #7ea0ff;
+      --accent-2: #a88aff;
+      --accent-soft: #1c2c57;
+      --success: #55d8a9;
+      --warning: #ffbe68;
+      --danger: #ff8585;
+      --code-bg: #080d18;
+      --code-text: #e5eefc;
+      --shadow: 0 18px 55px rgba(0, 0, 0, 0.32);
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 84px;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(49, 94, 251, 0.10), transparent 30rem),
+        radial-gradient(circle at 90% 8%, rgba(109, 61, 242, 0.10), transparent 32rem),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.62;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    code, pre, kbd {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(18px);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    }
+
+    .topbar-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      color: white;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 8px 20px rgba(49, 94, 251, 0.28);
+      flex: 0 0 auto;
+    }
+
+    .brand-text {
+      font-weight: 760;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: transform .15s ease, border-color .15s ease, background .15s ease;
+    }
+
+    .button:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+
+    .layout {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 34px 24px 80px;
+      display: grid;
+      grid-template-columns: 272px minmax(0, 1fr);
+      gap: 30px;
+      align-items: start;
+    }
+
+    .toc {
+      position: sticky;
+      top: 84px;
+      max-height: calc(100vh - 108px);
+      overflow: auto;
+      padding: 18px;
+      border: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface) 94%, transparent);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .toc h2 {
+      margin: 0 0 12px;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      color: var(--muted);
+    }
+
+    .toc ol {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 2px;
+    }
+
+    .toc a {
+      display: block;
+      padding: 7px 9px;
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.3;
+    }
+
+    .toc a:hover,
+    .toc a.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      text-decoration: none;
+    }
+
+    main { min-width: 0; }
+
+    .hero {
+      overflow: hidden;
+      position: relative;
+      padding: clamp(30px, 5vw, 58px);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      background:
+        linear-gradient(135deg, color-mix(in srgb, var(--surface) 93%, transparent), color-mix(in srgb, var(--accent-soft) 64%, var(--surface))),
+        var(--surface);
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      width: 360px;
+      height: 360px;
+      border-radius: 50%;
+      right: -140px;
+      top: -190px;
+      background: linear-gradient(135deg, rgba(49,94,251,.24), rgba(109,61,242,.20));
+      filter: blur(2px);
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 13px;
+      color: var(--accent);
+      font-weight: 760;
+      text-transform: uppercase;
+      letter-spacing: .11em;
+      font-size: .78rem;
+    }
+
+    h1 {
+      margin: 0;
+      max-width: 930px;
+      font-size: clamp(2.05rem, 5vw, 4rem);
+      letter-spacing: -.045em;
+      line-height: 1.02;
+    }
+
+    .hero p {
+      max-width: 850px;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 1.7vw, 1.18rem);
+    }
+
+    .meta-grid {
+      margin-top: 30px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .meta-card {
+      padding: 14px 15px;
+      border-radius: 13px;
+      background: color-mix(in srgb, var(--surface) 78%, transparent);
+      border: 1px solid var(--line);
+    }
+
+    .meta-label {
+      display: block;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      font-size: .72rem;
+      font-weight: 760;
+    }
+
+    .meta-value {
+      display: block;
+      margin-top: 5px;
+      font-weight: 750;
+    }
+
+    section {
+      margin-top: 24px;
+      padding: clamp(24px, 3.4vw, 38px);
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    section > :first-child { margin-top: 0; }
+    section > :last-child { margin-bottom: 0; }
+
+    h2 {
+      margin: 0 0 17px;
+      font-size: clamp(1.55rem, 2.5vw, 2.25rem);
+      letter-spacing: -.025em;
+      line-height: 1.18;
+    }
+
+    h3 {
+      margin: 28px 0 11px;
+      font-size: 1.18rem;
+      letter-spacing: -.012em;
+    }
+
+    h4 {
+      margin: 22px 0 8px;
+      font-size: 1rem;
+    }
+
+    p { margin: 0 0 14px; }
+
+    .lead {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 950px;
+    }
+
+    .callout {
+      margin: 20px 0;
+      padding: 18px 19px;
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+      border-left: 5px solid var(--accent);
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+    }
+
+    .callout strong { color: var(--accent); }
+
+    .callout.warning {
+      border-color: color-mix(in srgb, var(--warning) 36%, var(--line));
+      border-left-color: var(--warning);
+      background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+    }
+
+    .callout.warning strong { color: var(--warning); }
+
+    .callout.success {
+      border-color: color-mix(in srgb, var(--success) 36%, var(--line));
+      border-left-color: var(--success);
+      background: color-mix(in srgb, var(--success) 9%, var(--surface));
+    }
+
+    .callout.success strong { color: var(--success); }
+
+    .grid-2,
+    .grid-3,
+    .grid-4 {
+      display: grid;
+      gap: 15px;
+      margin-top: 18px;
+    }
+
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .card {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface-2);
+    }
+
+    .card h3,
+    .card h4 { margin-top: 0; }
+
+    .card p:last-child,
+    .card ul:last-child { margin-bottom: 0; }
+
+    .number {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      margin-bottom: 10px;
+      border-radius: 9px;
+      color: white;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      font-weight: 800;
+      font-size: .85rem;
+    }
+
+    ul, ol { padding-left: 1.25rem; }
+    li + li { margin-top: 6px; }
+    li::marker { color: var(--accent); }
+
+    .pill-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: .82rem;
+      font-weight: 650;
+    }
+
+    .diagram-wrap {
+      margin: 22px 0 6px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface-2);
+      overflow-x: auto;
+    }
+
+    svg {
+      display: block;
+      min-width: 1000px;
+      width: 100%;
+      height: auto;
+    }
+
+    .diagram-label {
+      font-size: 13px;
+      font-weight: 750;
+      fill: #172033;
+    }
+
+    .diagram-small {
+      font-size: 11px;
+      fill: #61708a;
+    }
+
+    .diagram-title {
+      font-size: 15px;
+      font-weight: 800;
+      fill: #172033;
+    }
+
+    [data-theme="dark"] .diagram-label,
+    [data-theme="dark"] .diagram-title { fill: #edf2ff; }
+
+    [data-theme="dark"] .diagram-small { fill: #a8b4ca; }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(125px, 1fr));
+      gap: 10px;
+      margin-top: 22px;
+      overflow-x: auto;
+      padding-bottom: 5px;
+    }
+
+    .pipeline-step {
+      position: relative;
+      min-height: 136px;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface-2);
+    }
+
+    .pipeline-step:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      right: -16px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--accent);
+      font-size: 1.2rem;
+      font-weight: 900;
+      z-index: 2;
+    }
+
+    .pipeline-step b {
+      display: block;
+      margin-bottom: 7px;
+      color: var(--accent);
+    }
+
+    .pipeline-step span {
+      display: block;
+      color: var(--muted);
+      font-size: .88rem;
+      line-height: 1.45;
+    }
+
+    .table-wrap {
+      margin: 17px 0 4px;
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 700px;
+      background: var(--surface);
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+      text-align: left;
+    }
+
+    th {
+      background: var(--surface-2);
+      font-size: .82rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    pre {
+      margin: 15px 0;
+      padding: 18px;
+      border-radius: 13px;
+      overflow: auto;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+      line-height: 1.55;
+      font-size: .88rem;
+    }
+
+    :not(pre) > code {
+      padding: .13em .4em;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-size: .9em;
+    }
+
+    .state-machine {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 12px 2px 4px;
+    }
+
+    .state {
+      min-width: 132px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      text-align: center;
+      font-weight: 730;
+      position: relative;
+    }
+
+    .state:not(:last-child)::after {
+      content: "›";
+      position: absolute;
+      right: -11px;
+      top: 50%;
+      transform: translateY(-53%);
+      color: var(--accent);
+      font-size: 1.45rem;
+      z-index: 2;
+    }
+
+    .state small {
+      display: block;
+      color: var(--muted);
+      font-weight: 500;
+      margin-top: 4px;
+    }
+
+    .decision {
+      margin: 12px 0;
+      padding: 15px;
+      display: grid;
+      grid-template-columns: minmax(160px, .9fr) 1.6fr;
+      gap: 15px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface-2);
+    }
+
+    .decision dt {
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .decision dd {
+      margin: 0;
+      color: var(--text);
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-size: .78rem;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .status.must { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
+    .status.should { background: color-mix(in srgb, var(--warning) 13%, var(--surface)); color: var(--warning); }
+    .status.could { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); }
+
+    .roadmap {
+      position: relative;
+      margin-top: 22px;
+      padding-left: 24px;
+      border-left: 3px solid var(--line);
+    }
+
+    .milestone {
+      position: relative;
+      margin: 0 0 24px;
+      padding: 17px 18px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface-2);
+    }
+
+    .milestone::before {
+      content: "";
+      position: absolute;
+      left: -32px;
+      top: 22px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 3px solid var(--surface);
+      background: var(--accent);
+      box-shadow: 0 0 0 2px var(--line);
+    }
+
+    .milestone h3 { margin: 0 0 7px; }
+
+    .risk-high { color: var(--danger); font-weight: 760; }
+    .risk-medium { color: var(--warning); font-weight: 760; }
+    .risk-low { color: var(--success); font-weight: 760; }
+
+    .footer {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px 42px;
+      color: var(--muted);
+      text-align: center;
+      font-size: .88rem;
+    }
+
+    .mobile-toc-toggle { display: none; }
+
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      .toc { display: none; position: static; max-height: none; }
+      .toc.open { display: block; }
+      .mobile-toc-toggle { display: inline-flex; }
+      .meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pipeline { grid-template-columns: repeat(7, 150px); }
+    }
+
+    @media (max-width: 760px) {
+      .topbar-inner { padding: 10px 14px; }
+      .layout { padding: 22px 14px 60px; gap: 16px; }
+      .brand-text { display: none; }
+      .button .label { display: none; }
+      .hero, section { padding: 22px; border-radius: 16px; }
+      .hero { border-radius: 20px; }
+      .meta-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .decision { grid-template-columns: 1fr; gap: 5px; }
+      .toolbar { gap: 5px; }
+      .button { padding: 8px 10px; }
+    }
+
+    @media print {
+      :root {
+        --bg: white;
+        --surface: white;
+        --surface-2: #f5f5f5;
+        --text: #111;
+        --muted: #444;
+        --line: #ccc;
+        --shadow: none;
+      }
+      body { background: white; }
+      .topbar, .toc, .footer { display: none !important; }
+      .layout { display: block; max-width: none; padding: 0; }
+      .hero, section {
+        break-inside: avoid;
+        box-shadow: none;
+        border-radius: 0;
+        margin: 0 0 15px;
+      }
+      section { break-before: auto; }
+      a { color: inherit; }
+      .diagram-wrap { overflow: visible; }
+      svg { min-width: 0; }
+      pre { white-space: pre-wrap; word-break: break-word; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">♫</div>
+        <div class="brand-text">Transcripción musical desde MP3</div>
+      </div>
+      <div class="toolbar">
+        <button class="button mobile-toc-toggle" type="button" id="tocToggle" aria-expanded="false">Índice</button>
+        <button class="button" type="button" id="themeToggle" aria-label="Cambiar tema">◐ <span class="label">Tema</span></button>
+        <button class="button" type="button" onclick="window.print()">⎙ <span class="label">Imprimir / PDF</span></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="toc" id="toc" aria-label="Índice del documento">
+      <h2>Contenido</h2>
+      <ol>
+        <li><a href="#resumen">1. Resumen ejecutivo</a></li>
+        <li><a href="#alcance">2. Alcance y objetivos</a></li>
+        <li><a href="#requisitos">3. Requisitos</a></li>
+        <li><a href="#arquitectura">4. Arquitectura general</a></li>
+        <li><a href="#flujo">5. Flujo de procesamiento</a></li>
+        <li><a href="#componentes">6. Componentes</a></li>
+        <li><a href="#instrumentos">7. Lógica por instrumento</a></li>
+        <li><a href="#datos">8. Modelo de datos</a></li>
+        <li><a href="#api">9. Contrato API</a></li>
+        <li><a href="#trabajos">10. Trabajos asíncronos</a></li>
+        <li><a href="#despliegue">11. Despliegue</a></li>
+        <li><a href="#calidad">12. Calidad y evaluación</a></li>
+        <li><a href="#seguridad">13. Seguridad y privacidad</a></li>
+        <li><a href="#observabilidad">14. Observabilidad</a></li>
+        <li><a href="#mvp">15. Plan de MVP</a></li>
+        <li><a href="#riesgos">16. Riesgos</a></li>
+        <li><a href="#decisiones">17. Decisiones técnicas</a></li>
+        <li><a href="#estructura">18. Estructura del repositorio</a></li>
+        <li><a href="#criterios">19. Criterios de aceptación</a></li>
+      </ol>
+    </nav>
+
+    <main>
+      <article>
+        <header class="hero">
+          <div class="eyebrow">Documento de diseño técnico · v1.0</div>
+          <h1>Aplicación de transcripción y arreglo musical desde MP3</h1>
+          <p>
+            Arquitectura propuesta para convertir una grabación musical en partituras y tablaturas editables
+            de piano, guitarra, bajo y batería, combinando separación de fuentes, modelos de transcripción,
+            procesamiento musical y un editor sincronizado con el audio.
+          </p>
+          <div class="meta-grid">
+            <div class="meta-card">
+              <span class="meta-label">Estado</span>
+              <span class="meta-value">Propuesta</span>
+            </div>
+            <div class="meta-card">
+              <span class="meta-label">Fecha</span>
+              <span class="meta-value">22 agosto 2026</span>
+            </div>
+            <div class="meta-card">
+              <span class="meta-label">Arquitectura</span>
+              <span class="meta-value">Web + trabajos GPU</span>
+            </div>
+            <div class="meta-card">
+              <span class="meta-label">Formato canónico</span>
+              <span class="meta-value">Eventos musicales + MusicXML</span>
+            </div>
+          </div>
+        </header>
+
+        <section id="resumen">
+          <h2>1. Resumen ejecutivo</h2>
+          <p class="lead">
+            El sistema recibirá un archivo MP3, separará sus fuentes sonoras, detectará tempo, compás,
+            notas, acordes y golpes de batería, y transformará el resultado en una representación musical
+            editable. La salida no se tratará como una verdad absoluta, sino como un borrador asistido por
+            indicadores de confianza y herramientas de corrección rápida.
+          </p>
+
+          <div class="callout success">
+            <strong>Decisión principal:</strong> construir una canalización modular y asíncrona. Cada etapa
+            produce artefactos versionados —audio normalizado, stems, eventos, partitura y exportaciones—,
+            de modo que un compás o instrumento pueda regenerarse sin repetir todo el procesamiento.
+          </div>
+
+          <div class="grid-3">
+            <div class="card">
+              <div class="number">1</div>
+              <h3>Transcripción literal</h3>
+              <p>Intenta reproducir lo que realmente interpreta cada instrumento presente en la mezcla.</p>
+            </div>
+            <div class="card">
+              <div class="number">2</div>
+              <h3>Arreglo instrumental</h3>
+              <p>Genera una versión tocable para piano, guitarra o bajo aunque ese instrumento no exista en la grabación.</p>
+            </div>
+            <div class="card">
+              <div class="number">3</div>
+              <h3>Edición asistida</h3>
+              <p>Sincroniza audio y notación para corregir notas, ritmos, digitaciones, voces y compases.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="alcance">
+          <h2>2. Alcance y objetivos</h2>
+
+          <h3>2.1 Objetivos del producto</h3>
+          <ul>
+            <li>Importar MP3, WAV o FLAC y conservar el audio original como referencia.</li>
+            <li>Generar pistas separadas de voz, batería, bajo y acompañamiento; opcionalmente guitarra y piano.</li>
+            <li>Producir una partitura editable para piano, guitarra, bajo y batería.</li>
+            <li>Crear tablatura con afinación, cuerda, traste, capo y restricciones físicas configurables.</li>
+            <li>Mostrar un nivel de confianza por nota, golpe, acorde y compás.</li>
+            <li>Permitir corrección manual, reproducción por bucles y regeneración parcial.</li>
+            <li>Exportar MIDI, MusicXML, PDF y audio de referencia por stems.</li>
+          </ul>
+
+          <h3>2.2 Fuera de alcance inicial</h3>
+          <ul>
+            <li>Garantizar una reproducción idéntica a una edición oficial o a la digitación exacta del intérprete.</li>
+            <li>Reconocer con precisión universal técnicas avanzadas como rasgueos complejos, armónicos artificiales o flams densos.</li>
+            <li>Procesamiento en tiempo real durante una actuación en directo.</li>
+            <li>Entrenamiento de modelos fundacionales propios en la primera versión.</li>
+            <li>Distribución pública de obras protegidas o generación automática de licencias.</li>
+          </ul>
+
+          <div class="callout warning">
+            <strong>Expectativa de calidad:</strong> el resultado debe considerarse un primer borrador musical.
+            La precisión dependerá del estilo, la mezcla, la densidad armónica, la distorsión, la reverberación y
+            la calidad del audio.
+          </div>
+        </section>
+
+        <section id="requisitos">
+          <h2>3. Requisitos</h2>
+
+          <h3>3.1 Requisitos funcionales</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Prioridad</th>
+                  <th>Requisito</th>
+                  <th>Resultado esperado</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="status must">MUST</span></td>
+                  <td>Subida y validación de audio</td>
+                  <td>Archivo aceptado, normalizado y asociado a un proyecto.</td>
+                </tr>
+                <tr>
+                  <td><span class="status must">MUST</span></td>
+                  <td>Procesamiento asíncrono</td>
+                  <td>Estado visible, reintentos y cancelación del trabajo.</td>
+                </tr>
+                <tr>
+                  <td><span class="status must">MUST</span></td>
+                  <td>Transcripción de bajo y batería</td>
+                  <td>Eventos cuantizados, editables y exportables.</td>
+                </tr>
+                <tr>
+                  <td><span class="status must">MUST</span></td>
+                  <td>Editor sincronizado</td>
+                  <td>Selección de compás, bucle de audio y edición de eventos.</td>
+                </tr>
+                <tr>
+                  <td><span class="status must">MUST</span></td>
+                  <td>Exportación MusicXML y MIDI</td>
+                  <td>Ficheros que puedan abrirse en editores externos.</td>
+                </tr>
+                <tr>
+                  <td><span class="status should">SHOULD</span></td>
+                  <td>Tablatura de guitarra</td>
+                  <td>Digitación optimizada y configurable.</td>
+                </tr>
+                <tr>
+                  <td><span class="status should">SHOULD</span></td>
+                  <td>Reducción para piano</td>
+                  <td>Arreglo tocable con bajo, melodía y armonía.</td>
+                </tr>
+                <tr>
+                  <td><span class="status could">COULD</span></td>
+                  <td>Colaboración en tiempo real</td>
+                  <td>Edición multiusuario con historial y comentarios.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>3.2 Requisitos no funcionales</h3>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Escalabilidad</h3>
+              <p>Separar la API interactiva de los trabajadores de inferencia para escalar CPU, memoria y GPU de forma independiente.</p>
+            </div>
+            <div class="card">
+              <h3>Reproducibilidad</h3>
+              <p>Cada resultado debe registrar versión del modelo, parámetros, semilla y versión del posprocesado.</p>
+            </div>
+            <div class="card">
+              <h3>Recuperación</h3>
+              <p>Una etapa fallida debe reanudarse desde el último artefacto válido sin volver a subir el audio.</p>
+            </div>
+            <div class="card">
+              <h3>Portabilidad</h3>
+              <p>La representación musical interna no dependerá de un único modelo ni de un editor específico.</p>
+            </div>
+          </div>
+
+          <h3>3.3 Objetivos operativos provisionales</h3>
+          <p>
+            Los siguientes valores son objetivos de diseño y deberán ajustarse después de medir el prototipo:
+            disponibilidad de la API interactiva ≥ 99,5 %, pérdida de trabajos aceptados = 0, y regeneración de un
+            fragmento sin reprocesar el proyecto completo. El tiempo de inferencia dependerá de la duración, el
+            hardware y los modelos elegidos.
+          </p>
+        </section>
+
+        <section id="arquitectura">
+          <h2>4. Arquitectura general</h2>
+          <p class="lead">
+            Se propone una arquitectura orientada a trabajos. La aplicación web gestiona proyectos y edición;
+            una API crea trabajos; una cola distribuye etapas a trabajadores especializados; y los artefactos
+            se conservan en almacenamiento de objetos mientras PostgreSQL mantiene el estado transaccional.
+          </p>
+
+          <div class="diagram-wrap" role="img" aria-label="Diagrama general de arquitectura">
+            <svg viewBox="0 0 1180 690" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#315efb"/>
+                  <stop offset="100%" stop-color="#6d3df2"/>
+                </linearGradient>
+                <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#6f7f99"/>
+                </marker>
+                <filter id="ds" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#1d2a44" flood-opacity=".14"/>
+                </filter>
+              </defs>
+
+              <rect x="20" y="20" width="1140" height="650" rx="24" fill="#f8faff" stroke="#d8e0ea"/>
+              <text x="50" y="58" class="diagram-title">Arquitectura lógica</text>
+
+              <!-- User -->
+              <rect x="55" y="105" width="180" height="90" rx="16" fill="#ffffff" stroke="#bfcadd" filter="url(#ds)"/>
+              <circle cx="92" cy="139" r="15" fill="url(#g1)"/>
+              <path d="M76 174 Q92 151 108 174" fill="none" stroke="#315efb" stroke-width="7" stroke-linecap="round"/>
+              <text x="122" y="137" class="diagram-label">Usuario</text>
+              <text x="122" y="158" class="diagram-small">Navegador web</text>
+
+              <!-- Frontend -->
+              <rect x="300" y="85" width="235" height="130" rx="16" fill="#ffffff" stroke="#9cb0d4" filter="url(#ds)"/>
+              <text x="322" y="118" class="diagram-title">Frontend</text>
+              <text x="322" y="145" class="diagram-label">Next.js / React</text>
+              <text x="322" y="168" class="diagram-small">Subida · editor · reproducción</text>
+              <text x="322" y="188" class="diagram-small">Visor MusicXML · WebSocket/SSE</text>
+
+              <!-- API -->
+              <rect x="615" y="85" width="235" height="130" rx="16" fill="#ffffff" stroke="#9cb0d4" filter="url(#ds)"/>
+              <text x="637" y="118" class="diagram-title">API de aplicación</text>
+              <text x="637" y="145" class="diagram-label">FastAPI</text>
+              <text x="637" y="168" class="diagram-small">Auth · proyectos · jobs · edición</text>
+              <text x="637" y="188" class="diagram-small">Validación · cuotas · URLs firmadas</text>
+
+              <!-- Orchestrator -->
+              <rect x="925" y="85" width="190" height="130" rx="16" fill="#ffffff" stroke="#9cb0d4" filter="url(#ds)"/>
+              <text x="947" y="118" class="diagram-title">Orquestador</text>
+              <text x="947" y="145" class="diagram-label">Workflow engine</text>
+              <text x="947" y="168" class="diagram-small">DAG · reintentos</text>
+              <text x="947" y="188" class="diagram-small">idempotencia · cancelación</text>
+
+              <!-- Queue -->
+              <rect x="925" y="270" width="190" height="90" rx="16" fill="#e9efff" stroke="#7f9cf6"/>
+              <text x="947" y="307" class="diagram-title">Cola de trabajos</text>
+              <text x="947" y="332" class="diagram-small">Redis / RabbitMQ / NATS</text>
+
+              <!-- Workers -->
+              <rect x="335" y="270" width="515" height="225" rx="20" fill="#ffffff" stroke="#9cb0d4" filter="url(#ds)"/>
+              <text x="360" y="307" class="diagram-title">Trabajadores especializados</text>
+
+              <rect x="360" y="330" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="374" y="354" class="diagram-label">Preproceso CPU</text>
+              <text x="374" y="375" class="diagram-small">FFmpeg · loudness</text>
+
+              <rect x="520" y="330" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="534" y="354" class="diagram-label">Separación GPU</text>
+              <text x="534" y="375" class="diagram-small">stems por fuente</text>
+
+              <rect x="680" y="330" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="694" y="354" class="diagram-label">Análisis musical</text>
+              <text x="694" y="375" class="diagram-small">beat · tempo · tono</text>
+
+              <rect x="360" y="410" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="374" y="434" class="diagram-label">Transcripción GPU</text>
+              <text x="374" y="455" class="diagram-small">notas · golpes</text>
+
+              <rect x="520" y="410" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="534" y="434" class="diagram-label">Posprocesado</text>
+              <text x="534" y="455" class="diagram-small">cuantización · voces</text>
+
+              <rect x="680" y="410" width="142" height="60" rx="12" fill="#f0f4f8" stroke="#c5d0df"/>
+              <text x="694" y="434" class="diagram-label">Exportación</text>
+              <text x="694" y="455" class="diagram-small">MusicXML · MIDI · PDF</text>
+
+              <!-- Data -->
+              <rect x="55" y="535" width="300" height="95" rx="16" fill="#ffffff" stroke="#8bc5b0" filter="url(#ds)"/>
+              <text x="77" y="570" class="diagram-title">Almacenamiento de objetos</text>
+              <text x="77" y="594" class="diagram-small">Audio original · stems · previews · exportaciones</text>
+              <text x="77" y="614" class="diagram-small">S3 compatible · cifrado · lifecycle</text>
+
+              <rect x="440" y="535" width="250" height="95" rx="16" fill="#ffffff" stroke="#8bc5b0" filter="url(#ds)"/>
+              <text x="462" y="570" class="diagram-title">PostgreSQL</text>
+              <text x="462" y="594" class="diagram-small">Proyectos · trabajos · versiones</text>
+              <text x="462" y="614" class="diagram-small">Eventos · ediciones · permisos</text>
+
+              <rect x="775" y="535" width="180" height="95" rx="16" fill="#ffffff" stroke="#8bc5b0" filter="url(#ds)"/>
+              <text x="797" y="570" class="diagram-title">Redis</text>
+              <text x="797" y="594" class="diagram-small">Caché · locks</text>
+              <text x="797" y="614" class="diagram-small">progreso · sesiones</text>
+
+              <rect x="990" y="535" width="125" height="95" rx="16" fill="#ffffff" stroke="#e1ae6f" filter="url(#ds)"/>
+              <text x="1006" y="570" class="diagram-title">Métricas</text>
+              <text x="1006" y="594" class="diagram-small">logs · traces</text>
+              <text x="1006" y="614" class="diagram-small">alertas</text>
+
+              <!-- Arrows -->
+              <path d="M235 150 L300 150" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M535 150 L615 150" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M850 150 L925 150" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M1020 215 L1020 270" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M925 315 L850 315" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M592 495 L592 535" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M470 495 L270 535" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M700 495 L825 535" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+              <path d="M850 445 C940 445 965 485 1035 535" stroke="#6f7f99" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+            </svg>
+          </div>
+
+          <h3>4.1 Límites de responsabilidad</h3>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Plano interactivo</h3>
+              <p>Frontend, API, autenticación, edición y consulta de estado. Debe responder con baja latencia y no ejecutar inferencia pesada.</p>
+            </div>
+            <div class="card">
+              <h3>Plano de procesamiento</h3>
+              <p>Orquestador, cola, workers CPU/GPU y almacenamiento de artefactos. Está optimizado para trabajos largos, reintentos e idempotencia.</p>
+            </div>
+          </div>
+
+          <h3>4.2 Principios de arquitectura</h3>
+          <ul>
+            <li><strong>Artefactos inmutables:</strong> cada etapa escribe una nueva versión en lugar de sobrescribir resultados anteriores.</li>
+            <li><strong>Procesamiento parcial:</strong> instrumento, intervalo temporal y etapa son unidades regenerables.</li>
+            <li><strong>Modelos intercambiables:</strong> una interfaz común evita acoplar el producto a un proveedor o checkpoint.</li>
+            <li><strong>Formato interno propio:</strong> MusicXML es una salida, no la única fuente de verdad durante la edición.</li>
+            <li><strong>Confianza visible:</strong> las probabilidades del modelo llegan hasta la interfaz de usuario.</li>
+          </ul>
+        </section>
+
+        <section id="flujo">
+          <h2>5. Flujo de procesamiento de extremo a extremo</h2>
+
+          <div class="pipeline" aria-label="Flujo principal de procesamiento">
+            <div class="pipeline-step">
+              <b>1. Ingesta</b>
+              <span>Validación del archivo, hash, metadatos, subida directa a objetos.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>2. Preproceso</b>
+              <span>Decodificación PCM, resampleo, normalización y análisis de calidad.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>3. Separación</b>
+              <span>Generación de stems y máscaras de confianza por fuente.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>4. Rejilla musical</b>
+              <span>Beat tracking, tempo, cambios de compás y secciones.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>5. Inferencia</b>
+              <span>Notas, acordes, percusión, articulaciones y dinámica.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>6. Notación</b>
+              <span>Cuantización, voces, ligaduras, digitación y limpieza.</span>
+            </div>
+            <div class="pipeline-step">
+              <b>7. Publicación</b>
+              <span>Editor, vista previa, MusicXML, MIDI, PDF y revisión.</span>
+            </div>
+          </div>
+
+          <h3>5.1 Detalle de etapas</h3>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Ingesta y normalización</h3>
+              <ul>
+                <li>Validar MIME real, tamaño, duración y canales.</li>
+                <li>Calcular hash para deduplicación controlada.</li>
+                <li>Convertir a PCM interno con frecuencia de muestreo uniforme.</li>
+                <li>Generar forma de onda y previsualización comprimida.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>Separación de fuentes</h3>
+              <ul>
+                <li>Modelo principal de cuatro stems: voz, batería, bajo y resto.</li>
+                <li>Modelo opcional de guitarra y piano cuando el género lo permita.</li>
+                <li>Conservar mezcla residual y métricas de energía por stem.</li>
+                <li>Permitir cambiar de modelo sin cambiar el contrato de salida.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>Análisis temporal y armónico</h3>
+              <ul>
+                <li>Pulsos, downbeats, tempo local y compás.</li>
+                <li>Tonalidad, acordes y segmentos armónicos.</li>
+                <li>Detección de secciones para repetir estructura musical.</li>
+                <li>Estimación de afinación global y posibles desviaciones.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>Transcripción y posprocesado</h3>
+              <ul>
+                <li>Eventos en tiempo absoluto antes de cuantizar.</li>
+                <li>Normalización de duplicados, solapamientos y notas espurias.</li>
+                <li>Alineación a la rejilla con tolerancia adaptativa.</li>
+                <li>Asignación de voces, manos, cuerdas, trastes y articulaciones.</li>
+              </ul>
+            </div>
+          </div>
+
+          <h3>5.2 Regeneración parcial</h3>
+          <p>
+            Toda solicitud de regeneración se define por <code>project_id</code>, <code>track_id</code>,
+            rango temporal, etapa inicial, modelo y parámetros. Por ejemplo, corregir la tablatura de guitarra
+            de los compases 17–20 no debe repetir la separación de fuentes ni la detección global de tempo.
+          </p>
+        </section>
+
+        <section id="componentes">
+          <h2>6. Componentes principales</h2>
+
+          <h3>6.1 Frontend web</h3>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Gestión de proyectos</h3>
+              <p>Subida de audio, selección de instrumentos, modo literal/arreglo, afinación y nivel de dificultad.</p>
+            </div>
+            <div class="card">
+              <h3>Editor musical</h3>
+              <p>Notación y tablatura, piano roll opcional, historial, selección múltiple y corrección por compás.</p>
+            </div>
+            <div class="card">
+              <h3>Reproducción sincronizada</h3>
+              <p>Audio original o stems, metrónomo, velocidad variable, solo/mute y bucles A/B.</p>
+            </div>
+            <div class="card">
+              <h3>Revisión de confianza</h3>
+              <p>Mapa de calor por evento y cola de fragmentos que requieren revisión humana.</p>
+            </div>
+          </div>
+
+          <h3>6.2 API de aplicación</h3>
+          <ul>
+            <li>Autenticación, autorización y cuotas.</li>
+            <li>Proyectos, pistas, versiones y comentarios.</li>
+            <li>Creación y seguimiento de trabajos.</li>
+            <li>URLs firmadas para subida y descarga de objetos.</li>
+            <li>Edición optimista con control de versión.</li>
+            <li>Eventos de progreso mediante Server-Sent Events o WebSocket.</li>
+          </ul>
+
+          <h3>6.3 Orquestador de workflows</h3>
+          <p>
+            Mantiene el grafo de dependencias, crea subtareas, aplica reintentos, registra checkpoints,
+            cancela etapas y asegura idempotencia. Puede implementarse con un motor de workflows durables
+            o con una combinación de cola y máquina de estados si el MVP requiere menor complejidad.
+          </p>
+
+          <h3>6.4 Adaptadores de modelos</h3>
+          <pre><code>class TranscriptionModel(Protocol):
+    model_name: str
+    model_version: str
+
+    def supports(self, instrument: str) -> bool: ...
+    def infer(
+        self,
+        audio_uri: str,
+        segment: tuple[float, float] | None,
+        options: dict
+    ) -> "RawInferenceResult": ...</code></pre>
+          <p>
+            La salida bruta se transforma después al esquema interno. Así pueden compararse o combinarse
+            modelos monofónicos, polifónicos, multiinstrumento y detectores de batería sin alterar el editor.
+          </p>
+
+          <h3>6.5 Motor de notación</h3>
+          <ul>
+            <li>Cuantización rítmica con tolerancia por tempo y densidad.</li>
+            <li>Inferencia de silencios, ligaduras, tresillos y síncopas.</li>
+            <li>Separación de voces y elección de clave.</li>
+            <li>Particionado en compases y validación de duración.</li>
+            <li>Conversión del esquema interno a MusicXML y MIDI.</li>
+          </ul>
+        </section>
+
+        <section id="instrumentos">
+          <h2>7. Lógica específica por instrumento</h2>
+
+          <h3>7.1 Piano</h3>
+          <ul>
+            <li>Separar notas entre pentagramas según altura, contexto y continuidad de la mano.</li>
+            <li>Agrupar notas casi simultáneas en acordes.</li>
+            <li>Resolver voces internas y pedal cuando la evidencia sea suficiente.</li>
+            <li>En modo arreglo, construir mano izquierda a partir del bajo y mano derecha a partir de melodía y armonía.</li>
+            <li>Aplicar perfiles de dificultad: básico, intermedio y literal.</li>
+          </ul>
+
+          <h3>7.2 Guitarra</h3>
+          <p>
+            La transcripción genera alturas; la tablatura requiere convertirlas en posiciones físicas.
+            Para cada nota se enumeran las parejas cuerda/traste válidas y se escoge la secuencia de menor coste.
+          </p>
+          <pre><code>coste_total =
+    desplazamiento_de_mano
+  + penalización_por_estiramiento
+  + cambio_de_cuerda
+  + salto_de_posición
+  + posiciones_imposibles
+  - bonificación_por_cuerda_al_aire
+  - bonificación_por_forma_de_acorde_estable</code></pre>
+          <p>
+            La búsqueda puede implementarse con programación dinámica o camino mínimo sobre un grafo de
+            posiciones. El usuario define afinación, capo, número de cuerdas, traste máximo y preferencia por
+            digitación compacta o timbre.
+          </p>
+
+          <h3>7.3 Bajo</h3>
+          <ul>
+            <li>Modelo principalmente monofónico, con soporte para dobles cuerdas opcional.</li>
+            <li>Filtrado de contaminación del bombo mediante contexto espectral y temporal.</li>
+            <li>Digitación para cuatro, cinco o seis cuerdas y afinaciones alternativas.</li>
+            <li>Detección de notas fantasma, slides y articulaciones solo cuando la confianza supere un umbral.</li>
+          </ul>
+
+          <h3>7.4 Batería</h3>
+          <ul>
+            <li>Clases mínimas: bombo, caja, charles cerrado, charles abierto, toms y platos.</li>
+            <li>Cuantización independiente por clase para conservar microtiming cuando el usuario lo solicite.</li>
+            <li>Mapeo a voces de batería y posiciones de pentagrama.</li>
+            <li>Reducción opcional a patrón simplificado para estudiantes.</li>
+            <li>Notas fantasma, flams y redobles se representan como hipótesis editables.</li>
+          </ul>
+
+          <h3>7.5 Arreglos</h3>
+          <div class="callout">
+            <strong>Separación conceptual:</strong> la transcripción conserva el material detectado; el arreglo
+            introduce decisiones creativas. Deben almacenarse como pistas distintas y mostrar claramente su origen.
+          </div>
+        </section>
+
+        <section id="datos">
+          <h2>8. Modelo de datos</h2>
+          <p class="lead">
+            La fuente de verdad musical será un esquema de eventos independiente de MusicXML. Esto facilita
+            edición parcial, confianza por evento, alineación con el audio y regeneración con nuevos modelos.
+          </p>
+
+          <h3>8.1 Entidades principales</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Entidad</th>
+                  <th>Responsabilidad</th>
+                  <th>Campos clave</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Project</td>
+                  <td>Contenedor de la obra y permisos.</td>
+                  <td>id, owner_id, title, status, settings</td>
+                </tr>
+                <tr>
+                  <td>AudioAsset</td>
+                  <td>Original, normalizado, stem o preview.</td>
+                  <td>uri, hash, duration, sample_rate, channels</td>
+                </tr>
+                <tr>
+                  <td>Track</td>
+                  <td>Pista instrumental o arreglo.</td>
+                  <td>instrument, source_type, tuning, model_ref</td>
+                </tr>
+                <tr>
+                  <td>ScoreVersion</td>
+                  <td>Versión inmutable de una pista o partitura.</td>
+                  <td>parent_id, revision, created_by, parameters</td>
+                </tr>
+                <tr>
+                  <td>MusicalEvent</td>
+                  <td>Nota, golpe, acorde, tempo o compás.</td>
+                  <td>start, duration, pitch/class, confidence</td>
+                </tr>
+                <tr>
+                  <td>ProcessingJob</td>
+                  <td>Estado de un workflow y sus subtareas.</td>
+                  <td>state, stage, progress, retries, error</td>
+                </tr>
+                <tr>
+                  <td>Export</td>
+                  <td>Artefacto descargable.</td>
+                  <td>format, score_version_id, uri, checksum</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>8.2 Ejemplo de evento musical</h3>
+          <pre><code>{
+  "id": "evt_01JXYZ...",
+  "track_id": "trk_bass_01",
+  "type": "note",
+  "time_seconds": 42.187,
+  "duration_seconds": 0.413,
+  "measure": 17,
+  "beat": 2.5,
+  "pitch_midi": 43,
+  "velocity": 82,
+  "confidence": {
+    "onset": 0.94,
+    "pitch": 0.91,
+    "duration": 0.73
+  },
+  "notation": {
+    "voice": 1,
+    "written_duration": "eighth",
+    "tie_start": false,
+    "tie_stop": false
+  },
+  "tablature": {
+    "string": 3,
+    "fret": 5,
+    "technique": null
+  },
+  "provenance": {
+    "model": "bass-transcriber",
+    "model_version": "2026.08",
+    "source_asset_id": "ast_stem_bass_01",
+    "generated_at": "2026-08-22T10:30:00Z"
+  }
+}</code></pre>
+
+          <h3>8.3 Versionado</h3>
+          <p>
+            Las ediciones crean deltas o nuevas versiones de partitura. Una versión automática nunca se sobrescribe;
+            una versión humana conserva la relación con la inferencia de origen. Esto permite comparar modelos,
+            revertir cambios y medir cuánto trabajo manual requirió cada resultado.
+          </p>
+        </section>
+
+        <section id="api">
+          <h2>9. Contrato API propuesto</h2>
+
+          <h3>9.1 Endpoints principales</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Método</th>
+                  <th>Ruta</th>
+                  <th>Uso</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>POST</td><td><code>/v1/projects</code></td><td>Crear proyecto.</td></tr>
+                <tr><td>POST</td><td><code>/v1/projects/{id}/uploads</code></td><td>Obtener URL firmada de subida.</td></tr>
+                <tr><td>POST</td><td><code>/v1/projects/{id}/transcriptions</code></td><td>Crear trabajo de transcripción.</td></tr>
+                <tr><td>GET</td><td><code>/v1/jobs/{id}</code></td><td>Consultar estado, progreso y errores.</td></tr>
+                <tr><td>GET</td><td><code>/v1/jobs/{id}/events</code></td><td>Recibir progreso por SSE.</td></tr>
+                <tr><td>GET</td><td><code>/v1/projects/{id}/tracks</code></td><td>Listar pistas y versiones.</td></tr>
+                <tr><td>PATCH</td><td><code>/v1/score-versions/{id}/events</code></td><td>Aplicar ediciones con control de versión.</td></tr>
+                <tr><td>POST</td><td><code>/v1/score-versions/{id}/regenerate</code></td><td>Regenerar intervalo o instrumento.</td></tr>
+                <tr><td>POST</td><td><code>/v1/score-versions/{id}/exports</code></td><td>Crear MusicXML, MIDI o PDF.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>9.2 Crear una transcripción</h3>
+          <pre><code>POST /v1/projects/prj_123/transcriptions
+Idempotency-Key: 8d9ad63d-...
+
+{
+  "audio_asset_id": "ast_original_01",
+  "mode": "literal",
+  "instruments": [
+    {
+      "type": "bass",
+      "tuning": ["B0", "E1", "A1", "D2", "G2"],
+      "difficulty": "literal"
+    },
+    {
+      "type": "drums",
+      "detail": "standard"
+    }
+  ],
+  "separation_profile": "quality",
+  "notation": {
+    "quantization": "adaptive",
+    "preserve_microtiming": false
+  }
+}</code></pre>
+
+          <h3>9.3 Respuesta de trabajo</h3>
+          <pre><code>{
+  "job_id": "job_01JXYZ...",
+  "project_id": "prj_123",
+  "state": "queued",
+  "progress": 0,
+  "estimated_stages": [
+    "preprocess",
+    "separate",
+    "analyze",
+    "transcribe",
+    "postprocess",
+    "publish"
+  ],
+  "events_url": "/v1/jobs/job_01JXYZ.../events"
+}</code></pre>
+
+          <h3>9.4 Edición optimista</h3>
+          <p>
+            Cada operación incluye <code>base_revision</code>. Si otro cliente ha creado una revisión posterior,
+            la API devuelve conflicto y el frontend realiza merge por evento o solicita resolución manual.
+          </p>
+        </section>
+
+        <section id="trabajos">
+          <h2>10. Gestión de trabajos asíncronos</h2>
+
+          <div class="state-machine" aria-label="Estados de un trabajo">
+            <div class="state">CREATED<small>validado</small></div>
+            <div class="state">QUEUED<small>en cola</small></div>
+            <div class="state">RUNNING<small>procesando</small></div>
+            <div class="state">REVIEWABLE<small>borrador listo</small></div>
+            <div class="state">COMPLETED<small>publicado</small></div>
+          </div>
+          <div class="state-machine" aria-label="Estados alternativos de un trabajo">
+            <div class="state">RETRYING<small>error recuperable</small></div>
+            <div class="state">FAILED<small>requiere acción</small></div>
+            <div class="state">CANCELLED<small>detenido</small></div>
+          </div>
+
+          <h3>10.1 Idempotencia</h3>
+          <ul>
+            <li>La API acepta una clave de idempotencia en operaciones de creación.</li>
+            <li>Cada etapa calcula una clave a partir del artefacto de entrada, modelo, versión y parámetros.</li>
+            <li>Si existe un artefacto válido con la misma clave, se reutiliza.</li>
+            <li>La publicación final usa una transacción para asociar todas las salidas a la versión correcta.</li>
+          </ul>
+
+          <h3>10.2 Reintentos y errores</h3>
+          <ul>
+            <li>Errores transitorios de red o infraestructura: reintento exponencial.</li>
+            <li>Falta de memoria GPU: reprogramar con segmentación menor o trabajador de mayor capacidad.</li>
+            <li>Audio corrupto o sin señal útil: fallo no recuperable con diagnóstico claro.</li>
+            <li>Salida inválida del modelo: conservar artefactos diagnósticos y probar adaptador alternativo cuando esté configurado.</li>
+          </ul>
+        </section>
+
+        <section id="despliegue">
+          <h2>11. Despliegue y escalado</h2>
+
+          <h3>11.1 Topología recomendada</h3>
+          <div class="grid-3">
+            <div class="card">
+              <h3>Servicios sin GPU</h3>
+              <p>Frontend, API, workers de preproceso, exportación, PostgreSQL, Redis y almacenamiento de objetos.</p>
+            </div>
+            <div class="card">
+              <h3>Pool GPU</h3>
+              <p>Separación y transcripción, con imágenes de contenedor fijadas por modelo y versión CUDA.</p>
+            </div>
+            <div class="card">
+              <h3>Autoescalado</h3>
+              <p>Basado en profundidad de cola, minutos de audio pendientes, memoria GPU y tiempo de espera.</p>
+            </div>
+          </div>
+
+          <h3>11.2 Entornos</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Entorno</th>
+                  <th>Objetivo</th>
+                  <th>Características</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Local</td>
+                  <td>Desarrollo funcional</td>
+                  <td>Docker Compose, modelos pequeños, almacenamiento local.</td>
+                </tr>
+                <tr>
+                  <td>Staging</td>
+                  <td>Pruebas integradas</td>
+                  <td>Datos anonimizados, una GPU compartida, métricas completas.</td>
+                </tr>
+                <tr>
+                  <td>Producción</td>
+                  <td>Servicio multiusuario</td>
+                  <td>Objetos cifrados, backups, workers aislados, cuotas y autoescalado.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>11.3 Estrategias de coste</h3>
+          <ul>
+            <li>Segmentar canciones largas y procesar solo los instrumentos solicitados.</li>
+            <li>Cachear stems y resultados de análisis global.</li>
+            <li>Ofrecer perfiles “rápido” y “calidad” con modelos distintos.</li>
+            <li>Agrupar inferencias compatibles en lotes cuando la latencia lo permita.</li>
+            <li>Aplicar políticas de retención a stems y previews derivados.</li>
+          </ul>
+        </section>
+
+        <section id="calidad">
+          <h2>12. Calidad, evaluación y mejora de modelos</h2>
+
+          <h3>12.1 Métricas automáticas</h3>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Notas</h3>
+              <p>Precisión, cobertura y F1 de inicio; F1 con altura; error de duración y coincidencia de acordes.</p>
+            </div>
+            <div class="card">
+              <h3>Ritmo</h3>
+              <p>Error de beat y downbeat, desviación de cuantización y validez de duración por compás.</p>
+            </div>
+            <div class="card">
+              <h3>Batería</h3>
+              <p>F1 por clase, confusión entre platos/charles y precisión de golpes simultáneos.</p>
+            </div>
+            <div class="card">
+              <h3>Tablatura</h3>
+              <p>Notas realizables, desplazamiento medio, tamaño de estiramiento y consistencia de posición.</p>
+            </div>
+          </div>
+
+          <h3>12.2 Métricas de producto</h3>
+          <ul>
+            <li>Porcentaje de compases aceptados sin edición.</li>
+            <li>Número de operaciones manuales por minuto de audio.</li>
+            <li>Tiempo desde subida hasta primera versión revisable.</li>
+            <li>Porcentaje de regeneraciones parciales que mejoran la valoración del usuario.</li>
+            <li>Tasa de exportaciones abiertas correctamente en editores externos.</li>
+          </ul>
+
+          <h3>12.3 Banco de pruebas</h3>
+          <p>
+            Debe cubrir estilos, tempos, densidades, afinaciones y calidades de mezcla. Las piezas de evaluación
+            deben contar con derechos adecuados y anotaciones de referencia. Los conjuntos de prueba no se usarán
+            para ajustar manualmente parámetros sin registrar el cambio.
+          </p>
+
+          <h3>12.4 Calibración de confianza</h3>
+          <p>
+            La confianza mostrada al usuario debe calibrarse con datos reales. Una nota marcada como 90 % debería
+            ser correcta aproximadamente nueve de cada diez veces dentro del dominio evaluado. La interfaz puede
+            priorizar la revisión de eventos con baja confianza o desacuerdo entre modelos.
+          </p>
+        </section>
+
+        <section id="seguridad">
+          <h2>13. Seguridad, privacidad y derechos</h2>
+
+          <h3>13.1 Controles técnicos</h3>
+          <ul>
+            <li>Subida mediante URL firmada y validación del tipo real de archivo.</li>
+            <li>Cifrado en tránsito y en reposo.</li>
+            <li>Aislamiento lógico por usuario y proyecto.</li>
+            <li>Tokens de corta duración y permisos mínimos para workers.</li>
+            <li>Escaneo de archivos, límites de tamaño y tiempo de decodificación.</li>
+            <li>URLs de descarga temporales y registro de accesos sensibles.</li>
+          </ul>
+
+          <h3>13.2 Retención y borrado</h3>
+          <p>
+            El usuario podrá borrar el proyecto y sus derivados. Los backups seguirán una ventana de retención
+            documentada. Los stems, previews y exportaciones podrán caducar antes que el audio original para reducir
+            exposición y coste.
+          </p>
+
+          <h3>13.3 Uso de contenido musical</h3>
+          <div class="callout warning">
+            <strong>Requisito de producto:</strong> el usuario debe declarar que dispone de autorización para
+            procesar el audio. La aplicación no debe publicar automáticamente archivos ni facilitar un catálogo
+            público de partituras derivadas sin un análisis jurídico y de licencias específico.
+          </div>
+
+          <h3>13.4 Entrenamiento y telemetría</h3>
+          <p>
+            El audio del usuario no se utilizará para entrenar modelos por defecto. Cualquier programa de mejora
+            deberá requerir consentimiento explícito, separar datos identificables y permitir revocación según la
+            política aplicable.
+          </p>
+        </section>
+
+        <section id="observabilidad">
+          <h2>14. Observabilidad y operación</h2>
+
+          <h3>14.1 Métricas</h3>
+          <ul>
+            <li>Trabajos por estado, etapa, instrumento y perfil.</li>
+            <li>Minutos de audio pendientes y procesados.</li>
+            <li>Tiempo por etapa y utilización de GPU.</li>
+            <li>Errores por modelo, versión y tipo de audio.</li>
+            <li>Cache hit ratio y almacenamiento consumido.</li>
+          </ul>
+
+          <h3>14.2 Trazas</h3>
+          <p>
+            Cada solicitud recibe un <code>trace_id</code> que se propaga desde la API al orquestador y los workers.
+            Cada evento musical conserva procedencia suficiente para saber qué modelo y artefacto lo generaron.
+          </p>
+
+          <h3>14.3 Alertas</h3>
+          <div class="grid-3">
+            <div class="card">
+              <h3>Disponibilidad</h3>
+              <p>API no disponible, errores de autenticación anómalos o subida bloqueada.</p>
+            </div>
+            <div class="card">
+              <h3>Capacidad</h3>
+              <p>Cola creciente, espera excesiva, GPU sin memoria o almacenamiento próximo al límite.</p>
+            </div>
+            <div class="card">
+              <h3>Calidad</h3>
+              <p>Aumento brusco de resultados inválidos o caída de confianza tras cambiar un modelo.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="mvp">
+          <h2>15. Plan de implementación del MVP</h2>
+
+          <div class="roadmap">
+            <div class="milestone">
+              <h3>Fase 1 — Canalización mínima</h3>
+              <p>
+                Subida de audio, normalización, separación de cuatro stems, detección de tempo, transcripción de bajo,
+                transcripción básica de batería, almacenamiento de eventos y exportación MIDI.
+              </p>
+              <div class="pill-row">
+                <span class="pill">FastAPI</span>
+                <span class="pill">PostgreSQL</span>
+                <span class="pill">S3 compatible</span>
+                <span class="pill">1 cola</span>
+                <span class="pill">1 worker GPU</span>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <h3>Fase 2 — Editor y MusicXML</h3>
+              <p>
+                Editor sincronizado, cuantización configurable, partitura de bajo y batería, revisión por confianza,
+                historial y exportación MusicXML.
+              </p>
+              <div class="pill-row">
+                <span class="pill">React / Next.js</span>
+                <span class="pill">SSE</span>
+                <span class="pill">MusicXML</span>
+                <span class="pill">Regeneración parcial</span>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <h3>Fase 3 — Guitarra y piano</h3>
+              <p>
+                Tablatura de guitarra con optimizador de digitación, transcripción de piano cuando la separación lo
+                permita y modo de reducción para piano.
+              </p>
+              <div class="pill-row">
+                <span class="pill">Afinaciones</span>
+                <span class="pill">Capo</span>
+                <span class="pill">Perfiles de dificultad</span>
+                <span class="pill">Arreglos</span>
+              </div>
+            </div>
+
+            <div class="milestone">
+              <h3>Fase 4 — Calidad y escala</h3>
+              <p>
+                Comparación de modelos, calibración de confianza, autoescalado GPU, colaboración y métricas de
+                aceptación por compás.
+              </p>
+            </div>
+          </div>
+
+          <h3>15.1 Orden recomendado</h3>
+          <p>
+            Empezar por bajo y batería reduce la complejidad y permite validar la arquitectura asíncrona, el editor,
+            la representación interna y las exportaciones antes de abordar la polifonía y la ambigüedad de digitación
+            de guitarra y piano.
+          </p>
+        </section>
+
+        <section id="riesgos">
+          <h2>16. Riesgos y mitigaciones</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Riesgo</th>
+                  <th>Nivel</th>
+                  <th>Mitigación</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Separación deficiente entre guitarra, piano y sintetizador.</td>
+                  <td class="risk-high">Alto</td>
+                  <td>Mostrar confianza, permitir stem alternativo, combinar modelos y conservar edición manual.</td>
+                </tr>
+                <tr>
+                  <td>MIDI correcto pero partitura ilegible.</td>
+                  <td class="risk-high">Alto</td>
+                  <td>Invertir en cuantización, separación de voces y validación musical; evaluar legibilidad, no solo F1.</td>
+                </tr>
+                <tr>
+                  <td>Coste elevado de GPU.</td>
+                  <td class="risk-medium">Medio</td>
+                  <td>Procesamiento selectivo, caché, perfiles de calidad, batching y retención de artefactos.</td>
+                </tr>
+                <tr>
+                  <td>Digitación de guitarra físicamente incómoda.</td>
+                  <td class="risk-medium">Medio</td>
+                  <td>Optimizador configurable, restricciones físicas y edición rápida de cuerda/traste.</td>
+                </tr>
+                <tr>
+                  <td>Dependencia de un modelo o licencia.</td>
+                  <td class="risk-medium">Medio</td>
+                  <td>Adaptadores de modelo, registro de licencias y checkpoints intercambiables.</td>
+                </tr>
+                <tr>
+                  <td>Confusión entre transcripción y arreglo.</td>
+                  <td class="risk-medium">Medio</td>
+                  <td>Separar modos, pistas y etiquetas de procedencia en la interfaz.</td>
+                </tr>
+                <tr>
+                  <td>Pérdida de trabajo del usuario.</td>
+                  <td class="risk-high">Alto</td>
+                  <td>Versionado inmutable, autosave, transacciones, backups y pruebas de restauración.</td>
+                </tr>
+                <tr>
+                  <td>Uso no autorizado de obras.</td>
+                  <td class="risk-high">Alto</td>
+                  <td>Condiciones de uso, privacidad por defecto, controles de publicación y revisión legal.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="decisiones">
+          <h2>17. Decisiones técnicas y alternativas</h2>
+
+          <dl>
+            <div class="decision">
+              <dt>Web + backend Python</dt>
+              <dd>
+                React/Next.js ofrece un editor rico; Python simplifica inferencia y procesamiento de audio.
+                Alternativa: aplicación de escritorio, útil para privacidad local pero más difícil de distribuir y actualizar.
+              </dd>
+            </div>
+            <div class="decision">
+              <dt>Procesamiento asíncrono</dt>
+              <dd>
+                Evita bloquear solicitudes HTTP y permite reintentos, escalado y trabajos largos.
+                Alternativa síncrona descartada para canciones completas.
+              </dd>
+            </div>
+            <div class="decision">
+              <dt>Esquema interno de eventos</dt>
+              <dd>
+                Conserva confianza, tiempo absoluto y procedencia. MusicXML seguirá siendo formato de intercambio,
+                no base de datos operacional.
+              </dd>
+            </div>
+            <div class="decision">
+              <dt>Artefactos en objetos</dt>
+              <dd>
+                Audio y exportaciones no deben residir como blobs en PostgreSQL. El almacenamiento de objetos facilita
+                streaming, lifecycle y URLs firmadas.
+              </dd>
+            </div>
+            <div class="decision">
+              <dt>Modelos mediante adaptadores</dt>
+              <dd>
+                Reduce riesgo tecnológico y permite A/B testing. Cada adaptador traduce la salida al mismo esquema bruto.
+              </dd>
+            </div>
+            <div class="decision">
+              <dt>Regeneración por intervalo</dt>
+              <dd>
+                Es una capacidad estructural, no una mejora posterior. Requiere segmentación estable, artefactos versionados
+                y dependencias explícitas desde el inicio.
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section id="estructura">
+          <h2>18. Estructura sugerida del repositorio</h2>
+          <pre><code>music-transcriber/
+├── apps/
+│   ├── web/                    # Next.js / React
+│   └── api/                    # FastAPI
+├── services/
+│   ├── orchestrator/
+│   ├── worker-preprocess/
+│   ├── worker-separation/
+│   ├── worker-analysis/
+│   ├── worker-transcription/
+│   ├── worker-notation/
+│   └── worker-export/
+├── packages/
+│   ├── music-schema/           # Esquema de eventos y validadores
+│   ├── model-adapters/         # Interfaces y adaptadores
+│   ├── notation-engine/        # Cuantización, voces, tablatura
+│   ├── api-client/
+│   └── observability/
+├── infrastructure/
+│   ├── docker/
+│   ├── kubernetes/
+│   ├── migrations/
+│   └── monitoring/
+├── tests/
+│   ├── fixtures/
+│   ├── integration/
+│   ├── model-evaluation/
+│   └── export-compatibility/
+└── docs/
+    ├── adr/
+    ├── api/
+    └── model-cards/</code></pre>
+
+          <h3>18.1 Pruebas esenciales</h3>
+          <ul>
+            <li>Unitarias para cuantización, compases, digitación y conversión de formatos.</li>
+            <li>Integración para la canalización completa con fragmentos de audio pequeños.</li>
+            <li>Golden tests de MusicXML y MIDI.</li>
+            <li>Compatibilidad de exportación con varios editores de notación.</li>
+            <li>Pruebas de fallo: reintentos, cancelación, pérdida de worker y duplicación de mensajes.</li>
+            <li>Evaluación periódica de modelos con un conjunto de referencia versionado.</li>
+          </ul>
+        </section>
+
+        <section id="criterios">
+          <h2>19. Criterios de aceptación del MVP</h2>
+          <ul>
+            <li>Un usuario puede subir una canción y obtener stems, bajo y batería en un proyecto persistente.</li>
+            <li>El trabajo puede consultarse, cancelarse y reanudarse tras un error recuperable.</li>
+            <li>La partitura muestra eventos alineados con el audio y permite corregirlos por compás.</li>
+            <li>Cada evento automático conserva confianza y procedencia del modelo.</li>
+            <li>La regeneración de un fragmento no reprocesa etapas previas innecesarias.</li>
+            <li>Las exportaciones MIDI y MusicXML se abren correctamente en herramientas externas de prueba.</li>
+            <li>El borrado del proyecto elimina el acceso inmediato a originales y derivados.</li>
+            <li>Las métricas permiten identificar cuellos de botella, fallos de modelo y coste por minuto procesado.</li>
+          </ul>
+
+          <div class="callout success">
+            <strong>Resultado del MVP:</strong> una herramienta de asistencia musical útil y corregible, no un
+            conversor opaco. El valor diferencial estará en la combinación de separación, confianza, edición
+            sincronizada y regeneración parcial.
+          </div>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <footer class="footer">
+    Documento autocontenido: no requiere bibliotecas externas. Puede abrirse directamente en un navegador e imprimirse como PDF.
+  </footer>
+
+  <script>
+    const root = document.documentElement;
+    const themeToggle = document.getElementById("themeToggle");
+    const toc = document.getElementById("toc");
+    const tocToggle = document.getElementById("tocToggle");
+
+    const storedTheme = localStorage.getItem("design-doc-theme");
+    if (storedTheme) {
+      root.setAttribute("data-theme", storedTheme);
+    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      root.setAttribute("data-theme", "dark");
+    }
+
+    themeToggle.addEventListener("click", () => {
+      const current = root.getAttribute("data-theme");
+      const next = current === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      localStorage.setItem("design-doc-theme", next);
+    });
+
+    tocToggle.addEventListener("click", () => {
+      const open = toc.classList.toggle("open");
+      tocToggle.setAttribute("aria-expanded", String(open));
+    });
+
+    const links = [...document.querySelectorAll(".toc a")];
+    const sections = links
+      .map(link => document.querySelector(link.getAttribute("href")))
+      .filter(Boolean);
+
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter(entry => entry.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+
+      if (!visible) return;
+      links.forEach(link => {
+        link.classList.toggle(
+          "active",
+          link.getAttribute("href") === "#" + visible.target.id
+        );
+      });
+    }, {
+      rootMargin: "-18% 0px -70% 0px",
+      threshold: [0.01, 0.1, 0.25]
+    });
+
+    sections.forEach(section => observer.observe(section));
+
+    links.forEach(link => {
+      link.addEventListener("click", () => {
+        if (window.innerWidth <= 1100) {
+          toc.classList.remove("open");
+          tocToggle.setAttribute("aria-expanded", "false");
+        }
+      });
+    });
+  </script>
+</body>
+</html>

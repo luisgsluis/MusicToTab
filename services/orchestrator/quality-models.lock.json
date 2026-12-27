@@ -1,0 +1,28 @@
+{
+  "bs_roformer": {
+    "name": "BS-RoFormer-SW 6-stem",
+    "package": "bs-roformer-infer",
+    "package_version": "0.1.5",
+    "slug": "roformer-model-bs-roformer-sw-by-jarredou",
+    "checkpoint": "BS-Rofo-SW-Fixed.ckpt",
+    "checkpoint_size": 699412152,
+    "checkpoint_sha256": "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
+    "config": "BS-Rofo-SW-Fixed.yaml",
+    "config_sha256": "52df622c95ff3c1f4e1389f476ed737581a2c2dc12324d52c9763be9ccd2be2b"
+  },
+  "lead_rhythm_guitar": {
+    "name": "Mel-Band RoFormer Lead/Rhythm Guitar by listra92",
+    "package": "melband-roformer-infer",
+    "package_version": "0.1.5",
+    "slug": "mbr_lead_rhythm_guitar_listra92",
+    "checkpoint": "mbr_lead_rhythm_guitar_listra92.ckpt",
+    "checkpoint_url": "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/mel_band_roformer/mbr_lead_rhythm_guitar_listra92.ckpt?download=true",
+    "checkpoint_size": 337073664,
+    "checkpoint_sha256": "b3c47bca33609ca1ba0bb2d2076410bfd1eb941b051b72afc1f3e24d12b17eef",
+    "config": "mbr_lead_rhythm_guitar_listra92_config.yaml",
+    "config_url": "https://huggingface.co/noblebarkrr/mvsepless_resources/resolve/main/mel_band_roformer/mbr_lead_rhythm_guitar_listra92_config.yaml?download=true",
+    "config_size": 1800,
+    "config_sha256": "a26685bc9ab10aab4dc153b74ec3559f1b4bd2251d129a13b6b22fe3a27d382d",
+    "weights_license": "undocumented-upstream"
+  }
+}

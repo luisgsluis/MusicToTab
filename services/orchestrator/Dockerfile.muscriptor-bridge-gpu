@@ -1,0 +1,55 @@
+# Puente de base de datos hacia el daemon MuScriptor. No ejecuta inferencia local y, por tanto,
+# no necesita Torch, ONNX Runtime ni acceso directo a la GPU.
+FROM python:3.12-slim-bookworm
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libgomp1 libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 /uv /uvx /bin/
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY packages/core/pyproject.toml packages/core/pyproject.toml
+COPY packages/model-adapters/pyproject.toml packages/model-adapters/pyproject.toml
+COPY packages/notation-engine/pyproject.toml packages/notation-engine/pyproject.toml
+COPY packages/music-schema/pyproject.toml packages/music-schema/pyproject.toml
+COPY packages/observability/pyproject.toml packages/observability/pyproject.toml
+COPY services/orchestrator/pyproject.toml services/orchestrator/pyproject.toml
+COPY apps/api/pyproject.toml apps/api/pyproject.toml
+
+RUN uv sync --frozen --no-dev --package mtt-orchestrator \
+      --group azure --no-install-workspace \
+    && uv cache clean
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    NUMBA_CACHE_DIR=/tmp/numba
+
+COPY packages ./packages
+COPY services/orchestrator ./services/orchestrator
+RUN uv pip install --no-deps \
+      -e packages/music-schema \
+      -e packages/observability \
+      -e packages/core \
+      -e packages/model-adapters \
+      -e packages/notation-engine \
+      -e services/orchestrator \
+    && python3 -c "import importlib.util; assert importlib.util.find_spec('torch') is None; assert importlib.util.find_spec('onnxruntime') is None" \
+    && uv cache clean
+
+ENV MTT_QUALITY_PROFILE_ENABLED=true \
+    MTT_COMPUTE_BACKEND=cuda \
+    MTT_MUSCRIPTOR_DEVICE=cuda \
+    MTT_QUEUE_NAME=mtt:queue:gpu:muscriptor \
+    MTT_WORKER_MAX_JOBS=1 \
+    MTT_WORKER_JOB_TIMEOUT_SECONDS=7500
+
+RUN useradd --create-home --uid 10001 mtt \
+    && chown -R mtt:mtt /app
+USER mtt
+
+HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
+  CMD python -c "from pathlib import Path; import time; p=Path('/tmp/mtt-worker-ready'); raise SystemExit(0 if p.exists() and time.time()-p.stat().st_mtime < 60 else 1)"
+
+CMD ["python", "-m", "mtt_orchestrator.database_worker"]

@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1.7
+# MuScriptor medium para Cloud Run. Los pesos gated se descargan durante el build mediante un
+# secreto BuildKit y nunca quedan en el historial ni se descargan durante un arranque frío.
+FROM python:3.12-slim-bookworm
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG MUSCRIPTOR_VERSION=0.3.0
+ARG PIANO_TRANSCRIPTION_VERSION=0.0.6
+ARG PYTORCH_VERSION=2.11.0
+ARG TORCHAUDIO_VERSION=2.11.0
+ARG PYTORCH_CUDA_INDEX=https://download.pytorch.org/whl/cu128
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 /uv /uvx /bin/
+
+RUN uv venv /opt/muscriptor \
+    && uv pip install --python /opt/muscriptor/bin/python "muscriptor==${MUSCRIPTOR_VERSION}" \
+    && uv pip install --python /opt/muscriptor/bin/python "fastapi>=0.115" "uvicorn>=0.32" "httpx>=0.28" "python-multipart>=0.0.20" \
+    && uv pip uninstall --python /opt/muscriptor/bin/python torch torchaudio \
+    && uv pip install --python /opt/muscriptor/bin/python \
+      --index-url "${PYTORCH_CUDA_INDEX}" \
+      "torch==${PYTORCH_VERSION}" "torchaudio==${TORCHAUDIO_VERSION}" \
+    && uv pip install --python /opt/muscriptor/bin/python \
+      "piano-transcription-inference==${PIANO_TRANSCRIPTION_VERSION}" "audioread>=3.0,<4" \
+    && /opt/muscriptor/bin/python -c \
+      "import piano_transcription_inference, torch, torchaudio; assert torch.version.cuda; assert torchaudio.__version__.split('+')[0] == '${TORCHAUDIO_VERSION}'" \
+    && uv cache clean
+
+ENV PATH="/opt/muscriptor/bin:$PATH" \
+    HF_HOME=/models/huggingface \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    MTT_MUSCRIPTOR_DEVICE=cuda \
+    MTT_PIANO_TRANSCRIPTION_CHECKPOINT=/models/piano/CRNN_note_F1=0.9677_pedal_F1=0.9186.pth \
+    PORT=8080
+
+RUN mkdir -p /models/huggingface /models/piano \
+    && /opt/muscriptor/bin/python -c "import hashlib, pathlib, urllib.request; p=pathlib.Path('/models/piano/CRNN_note_F1=0.9677_pedal_F1=0.9186.pth'); urllib.request.urlretrieve('https://zenodo.org/api/records/4034264/files/CRNN_note_F1%3D0.9677_pedal_F1%3D0.9186.pth/content', p); assert p.stat().st_size == 171966578; assert hashlib.md5(p.read_bytes()).hexdigest() == '22b961b77c1878239fec963362097045'"
+RUN --mount=type=secret,id=hf_token,required=true \
+    /opt/muscriptor/bin/python -c "from pathlib import Path; from huggingface_hub import snapshot_download; snapshot_download(repo_id='MuScriptor/muscriptor-medium', token=Path('/run/secrets/hf_token').read_text().strip())"
+
+COPY services/orchestrator/muscriptor-entrypoint.sh /usr/local/bin/muscriptor-entrypoint
+COPY services/orchestrator/src/mtt_orchestrator/muscriptor_auth_proxy.py /opt/muscriptor/lib/python3.12/site-packages/mtt_orchestrator/muscriptor_auth_proxy.py
+COPY services/orchestrator/src/mtt_orchestrator/remote_source.py /opt/muscriptor/lib/python3.12/site-packages/mtt_orchestrator/remote_source.py
+RUN touch /opt/muscriptor/lib/python3.12/site-packages/mtt_orchestrator/__init__.py \
+    && sed -i 's/\r$//' /usr/local/bin/muscriptor-entrypoint \
+    && chmod 0755 /usr/local/bin/muscriptor-entrypoint
+
+# MuScriptor y Hugging Face solo necesitan lectura en runtime. Un chown recursivo copiaria
+# virtualmente todos los pesos y el entorno CUDA a una nueva capa, inflando la imagen.
+RUN useradd --create-home --uid 10001 mtt
+USER mtt
+
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=900s --retries=5 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+
+ENTRYPOINT ["/usr/local/bin/muscriptor-entrypoint"]

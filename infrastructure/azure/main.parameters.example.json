@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "value": "spaincentral" },
+    "postgresqlAdminPassword": { "value": "GENERATE-DO-NOT-COMMIT" },
+    "jwtSecret": { "value": "GENERATE-DO-NOT-COMMIT" },
+    "computeControlToken": { "value": "GENERATE-DO-NOT-COMMIT" },
+    "huggingFaceToken": { "value": "LOAD-FROM-LOCAL-HF-CREDENTIAL-DO-NOT-COMMIT" },
+    "sshPublicKey": { "value": "ssh-ed25519 REPLACE" },
+    "gpuAdminUsername": { "value": "mttadmin" },
+    "deployGpuVm": { "value": false },
+    "gpuImageId": { "value": "" },
+    "apiImageTag": { "value": "20260828-mobile-english-v1" },
+    "webImageTag": { "value": "20260828-mobile-english-v1" },
+    "controllerImageTag": { "value": "20260828-phase7-v1" },
+    "workerImageTag": { "value": "20260828-medium-only-v1" },
+    "muscriptorImageTag": { "value": "20260828-medium-only-v1" },
+    "separationImageTag": { "value": "20260828-mobile-english-v1" },
+    "muscriptorWorkerImageTag": { "value": "20260829-instrument-continuity-v1" }
+  }
+}

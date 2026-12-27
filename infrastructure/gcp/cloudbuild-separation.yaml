@@ -1,0 +1,23 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env:
+      - DOCKER_BUILDKIT=1
+    args:
+      - -ceu
+      - >-
+        docker pull "${_CACHE_IMAGE}" || true;
+        docker build
+        --build-arg BUILDKIT_INLINE_CACHE=1
+        --cache-from "${_CACHE_IMAGE}"
+        --file services/orchestrator/Dockerfile.separation-cloudrun
+        --tag "${_IMAGE}"
+        --tag "${_CACHE_IMAGE}"
+        .
+images:
+  - ${_IMAGE}
+  - ${_CACHE_IMAGE}
+options:
+  machineType: E2_HIGHCPU_8
+  diskSizeGb: 200
+timeout: 7200s

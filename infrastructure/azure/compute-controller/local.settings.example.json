@@ -1,0 +1,13 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "AZURE_SUBSCRIPTION_ID": "00000000-0000-0000-0000-000000000000",
+    "MTT_GPU_RESOURCE_GROUP": "rg-musictotab",
+    "MTT_GPU_VM_NAME": "vm-musictotab-gpu",
+    "MTT_API_COMPUTE_DEMAND_URL": "https://API/v1/system/compute-demand",
+    "MTT_API_COMPUTE_STATUS_URL": "https://API/v1/system/compute-status",
+    "MTT_COMPUTE_CONTROL_TOKEN": "replace-with-the-same-long-random-secret-as-the-api"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "run": {
+    "profile": "quality-synthetic-preliminary",
+    "git_commit": "fixture",
+    "environment": "test",
+    "source": "synthetic-contract-fixture-not-model-inference",
+    "model_versions": { "separation": "fixture", "transcription": "fixture" }
+  },
+  "items": {
+    "synthetic-001": {
+      "tempo_bpm": 121,
+      "notes": [
+        { "onset_seconds": 0.02, "pitch_midi": 64, "duration_seconds": 0.6, "confidence": 0.9 },
+        { "onset_seconds": 1.0, "pitch_midi": 68, "duration_seconds": 0.5, "confidence": 0.55 }
+      ],
+      "drums": [
+        { "onset_seconds": 0.52, "drum_class": "snare" }
+      ],
+      "beats": [
+        { "time_seconds": 0.01, "downbeat": true },
+        { "time_seconds": 0.51, "downbeat": false }
+      ],
+      "tablature": [
+        { "onset_seconds": 0.0, "pitch_midi": 64, "string": 2, "fret": 5 }
+      ],
+      "separation_metrics": { "sdr_db": 7.5, "bleed_db": -18.0 },
+      "resources": {
+        "processing_seconds": 1.0,
+        "peak_memory_mb": 256.0,
+        "gpu_memory_mb": 0.0
+      }
+    }
+  }
+}

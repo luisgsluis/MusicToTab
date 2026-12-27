@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.next/
+.next-*/
+.next-ci/
+.next-dev-codex/
+.next-e2e/
+.next-e2e-*/
+.next-product/
+.next-standalone-check/
+.codex-tmp/
+out/
+npm-debug.log*
+playwright-report/
+playwright-report-*/
+test-results/
+test-results-*/
+e2e-results/
+*.tsbuildinfo
+
+# Artefactos de pruebas locales
+.test-tmp-*/
+
+# Entorno
+.env
+.gcp-deployment.json
+.env.local
+.env.*.local
+.azure-local/
+
+# Datos locales
+*.sqlite3
+data/
+.minio/
+
+# IDE / SO
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Logs de trabajo local
+*.log
+scratch_*.txt
