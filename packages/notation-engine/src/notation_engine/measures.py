@@ -215,7 +215,11 @@ def assign_voices(tokens: list[NoteToken], max_voices: int = 4) -> list[NoteToke
 
 
 def _split_pieces(
-    local_pos: int, duration: int, measure_ticks: int = 4 * TPB, rest: bool = False
+    local_pos: int,
+    duration: int,
+    measure_ticks: int = 4 * TPB,
+    rest: bool = False,
+    pulse: int = TPB,
 ) -> list[tuple[int, int]]:
     """Parte una duración en figuras que dejan ver los pulsos, como en una partitura impresa.
 
@@ -232,6 +236,13 @@ def _split_pieces(
         pos += value
         remaining -= value
 
+    while pulse != TPB and remaining > 0:
+        # Compás compuesto: figuras con puntillo desde el pulso y nada que lo tape a contratiempo.
+        if pos % pulse == 0 and remaining >= pulse:
+            add(2 * pulse if remaining >= 2 * pulse and pos == 0 and not rest else pulse)
+        else:
+            for value in decompose_duration(min(remaining, pulse - pos % pulse)):
+                add(value)
     while remaining > 0:
         offset = pos % TPB
         to_beat = TPB - offset
@@ -259,6 +270,7 @@ def build_measures(
     n_measures: int,
     first_number: int = 1,
     pickup_length: float | None = None,
+    pulse: int = TPB,
 ) -> list[Measure]:
     """Reparte los tokens en compases y voces, partiendo notas en las barras (ligadas) y
     rellenando huecos con silencios. Cada voz de cada compás suma exactamente su longitud."""
@@ -301,7 +313,7 @@ def build_measures(
                 if mm is None:
                     break
                 chunk = min(remaining, mm.start + mm.length - pos)
-                pieces = _split_pieces(pos - mm.start, chunk, full)
+                pieces = _split_pieces(pos - mm.start, chunk, full, pulse=pulse)
                 for j, (local_pos, value) in enumerate(pieces):
                     is_last = remaining - chunk <= 0 and j == len(pieces) - 1
                     mm.voices[voice].append(
@@ -323,13 +335,13 @@ def build_measures(
             cursor = 0
             for it in items:
                 if it.position > cursor:
-                    filled.extend(_rests(cursor, it.position - cursor, full))
+                    filled.extend(_rests(cursor, it.position - cursor, full, pulse))
                 filled.append(it)
                 cursor = it.position + it.duration
             if not items:
                 filled.append(Rest(0, m.length, whole_measure=True))
             elif cursor < m.length:
-                filled.extend(_rests(cursor, m.length - cursor, full))
+                filled.extend(_rests(cursor, m.length - cursor, full, pulse))
             # Garantía final de suma exacta: absorbe cualquier desajuste residual (por solapes
             # recortados o material solapado) en la última pieza, para no fallar con audio real.
             measure_total = sum(it.duration for it in filled)
@@ -348,8 +360,11 @@ def _measure_at(measures: list[Measure], position: int) -> Measure | None:
     return None
 
 
-def _rests(position: int, duration: int, measure_ticks: int = 4 * TPB) -> list[Rest]:
-    return [Rest(p, v) for p, v in _split_pieces(position, duration, measure_ticks, rest=True)]
+def _rests(
+    position: int, duration: int, measure_ticks: int = 4 * TPB, pulse: int = TPB
+) -> list[Rest]:
+    pieces = _split_pieces(position, duration, measure_ticks, rest=True, pulse=pulse)
+    return [Rest(p, v) for p, v in pieces]
 
 
 def validate_measures(measures: list[Measure]) -> list[str]:

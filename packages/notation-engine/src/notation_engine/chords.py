@@ -102,6 +102,11 @@ def detect_chords(
     """Acordes que cubren todo lo que suena. Las notas pueden traer `weight`."""
     if not notes:
         return []
+    if grid.compound:  # los acordes cambian con el pulso, que es la negra con puntillo
+        return [
+            replace(c, start=c.start * 1.5, end=c.end * 1.5)
+            for c in detect_chords(notes, grid.pulse_grid(), key)
+        ]
     last = max(grid.beat_position(n["offset"]) for n in notes)
     beats = max(1, int(np.ceil(last - 1e-6)))
     chroma = np.zeros((beats, 12))
@@ -152,7 +157,7 @@ def detect_chords(
         offset = grid.locate(float(k))[1] - 1
         if k in starts or abs(offset) < 1e-6:
             change = CHANGE_COST["bar"]
-        elif grid.numerator % 2 == 0 and abs(offset - grid.numerator / 2) < 1e-6:
+        elif grid.bar % 2 == 0 and abs(offset - grid.bar / 2) < 1e-6:
             change = CHANGE_COST["half"]
         else:
             change = CHANGE_COST["beat"]

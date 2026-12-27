@@ -2,7 +2,9 @@
 
 El detector de pulsos trabaja sobre el audio y deja tres defectos que arruinan la partitura: pulsos
 con unas decenas de milisegundos de retraso o temblor, el tempo al doble del que escribiría un
-músico y el compás empezado en otro pulso. Con las notas delante se corrigen los tres.
+músico y el compás empezado en otro pulso. Con las notas delante se corrigen los tres. También se
+decide aquí el compás: cuántos pulsos separan los principios detectados y si cada pulso se parte en
+dos o en tres.
 """
 
 from collections.abc import Sequence
@@ -17,8 +19,13 @@ PHASE_WINDOW = 0.2  # pulsos: ataques que se consideran «en el pulso»
 DOUBLE_MIN_BPM = 120.0  # por debajo nunca se reduce a la mitad
 LOW_PITCH = 52
 SNARE_PERIOD_WEIGHT = 0.15
+METERS = ("4/4", "3/4", "6/8", "5/4", "7/4")
+METER_SHARE = 0.5  # compases que tienen que coincidir para creerse el número de pulsos
+TERNARY_MIN = 0.7  # ataques en tercios del pulso a partir de los que el pulso es ternario
+EIGHTH_MIN_BPM = 100.0  # un 6/8 contado más deprisa que esto se está contando en corcheas
 
 Note = dict[str, Any]
+Times = Sequence[float] | np.ndarray
 
 
 def _local_fit(values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
@@ -137,38 +144,131 @@ def downbeat_phase(beats: np.ndarray, notes: Sequence[Note], numerator: int) -> 
     return order[0]
 
 
+def pulses_per_bar(beats: Times, downbeats: Times) -> int | None:
+    """Pulsos por compás que se repiten en la mayoría de la canción, si los hay."""
+    if len(beats) < 8 or len(downbeats) < 4:
+        return None
+    found = np.diff(_indexes(beats, downbeats))
+    counts = np.bincount(found[found > 0])
+    best = int(np.argmax(counts))
+    return best if counts[best] >= METER_SHARE * counts.sum() else None
+
+
+def _indexes(beats: Times, times: Times) -> np.ndarray:
+    grid = np.asarray(beats, dtype=float)
+    return np.array([int(np.argmin(np.abs(grid - t))) for t in times], dtype=int)
+
+
+def ternary_share(beats: np.ndarray, onsets: np.ndarray) -> float:
+    """De los ataques fuera del pulso, cuántos caen en los tercios y no en mitades o cuartos."""
+    inside = onsets[(onsets >= beats[0]) & (onsets < beats[-1])]
+    position = np.interp(inside, beats, np.arange(len(beats))) % 1.0
+    off = position[(position > 0.17) & (position < 0.83)]
+    if len(off) < 16:
+        return 0.0
+    thirds = np.minimum(np.abs(off - 1 / 3), np.abs(off - 2 / 3))
+    halves = np.min([np.abs(off - q) for q in (0.25, 0.5, 0.75)], axis=0)
+    return float(np.mean(thirds < halves))
+
+
+def _phase(beats: np.ndarray, downbeats: Times, bar: int) -> int:
+    """Pulso del compás en el que caen más principios detectados."""
+    if not len(downbeats):
+        return 0
+    return int(np.argmax(np.bincount(_indexes(beats, downbeats) % bar, minlength=bar)))
+
+
+def _compound_grid(
+    beats: np.ndarray,
+    downbeats: Times,
+    notes: Sequence[Note],
+    onsets: np.ndarray,
+    trust_downbeats: bool,
+) -> BeatGrid:
+    """Rejilla de 6/8 en negras, tres por compás, tanto si se detectó el pulso como la corchea."""
+    bpm = 60.0 / float(np.median(np.diff(beats)))
+    found = pulses_per_bar(beats, downbeats)
+    eighths = found == 6 or (
+        ternary_share(beats, onsets) < TERNARY_MIN and bpm >= EIGHTH_MIN_BPM
+    )
+    bar = 6 if eighths else 2
+    phase = _phase(beats, downbeats, bar)
+    if not (trust_downbeats and found in (bar, 3 if eighths else 4)):
+        better = downbeat_phase(beats, notes, bar)
+        phase = phase if better is None else better
+    beats = beats[phase:]
+    if not eighths:
+        index = np.arange(len(beats), dtype=float)
+        beats = np.interp(np.arange(0, len(beats) - 1 + 1e-6, 1 / 3), index, beats)
+    quarters = beats[::2]
+    return BeatGrid(
+        beats=[round(float(b), 4) for b in quarters],
+        downbeats=[round(float(b), 4) for b in quarters[::3]],
+        tempo_bpm=round(60.0 / float(np.median(np.diff(quarters))), 2),
+        numerator=6,
+        denominator=8,
+    )
+
+
+def detect_meter(beats: Times, downbeats: Times, onsets: Times) -> str:
+    """Compás de la canción entera. Ante la duda, 4/4."""
+    found = pulses_per_bar(beats, downbeats)
+    if found in (3, 5, 7):
+        return f"{found}/4"
+    if found == 6:
+        return "6/8"
+    if found == 2 and ternary_share(np.asarray(beats), np.asarray(onsets)) >= TERNARY_MIN:
+        return "6/8"
+    return "4/4"
+
+
 def refine_grid(
     grid: BeatGrid,
     notes: Sequence[Note],
     snares: Sequence[float] = (),
     tempo: str = "auto",
+    meter: str = "auto",
+    trust_downbeats: bool = False,
 ) -> BeatGrid:
-    """Rejilla ajustada a las notas. `tempo`: auto, keep (el detectado) o half (la mitad)."""
+    """Rejilla ajustada a las notas.
+
+    `tempo`: auto, keep (el detectado) o half (la mitad). `meter`: auto o uno de `METERS`. En
+    `grid` van los pulsos y los principios de compás tal como los dio el detector;
+    con `trust_downbeats` no se corrige el inicio del compás si casa con el compás elegido.
+    """
     beats = np.asarray(grid.beats, dtype=float)
     if len(beats) < 8 or not len(notes):
         return grid
     onsets = np.array(sorted(n["onset"] for n in notes), dtype=float)
     beats = _align(_local_fit(beats), np.sort(np.concatenate([onsets, np.asarray(snares)])))
     beats = np.maximum.accumulate(_local_fit(beats))
-    starts = {int(np.argmin(np.abs(np.asarray(grid.beats) - d))) for d in grid.downbeats}
-    first = min(starts) if starts else 0
-    phase = first % grid.numerator
-    if tempo == "half" or (tempo == "auto" and is_double_tempo(beats, onsets, snares)):
+    # Los principios de compás se siguen por índice: `beats` ya está movido.
+    downbeats = [float(beats[i]) for i in _indexes(grid.beats, grid.downbeats)]
+    if meter == "auto":
+        meter = detect_meter(beats, downbeats, onsets)
+    if meter == "6/8":
+        if tempo == "half":
+            beats = beats[_phase(beats, downbeats, 2) :: 2]
+        return _compound_grid(beats, downbeats, notes, onsets, trust_downbeats)
+    bar = int(meter.split("/")[0])
+    phase = _phase(beats, downbeats, bar)
+    halve = tempo == "auto" and bar == 4 and is_double_tempo(beats, onsets, snares)
+    if tempo == "half" or halve:
         candidates = [beats[p::2] for p in (0, 1)]
         # El pulso que se queda es el que comparten los principios de compás y los graves.
         found = [downbeat_phase(beats, notes, 2), phase % 2]
         keep = next(p for p in found if p is not None)
-        beats, phase = candidates[keep], (phase - keep) // 2 % grid.numerator
-    better = downbeat_phase(beats, notes, grid.numerator)
-    if better is not None:
-        phase = better
+        beats, phase = candidates[keep], (phase - keep) // 2 % bar
+    if not (trust_downbeats and pulses_per_bar(beats, downbeats) == bar):
+        better = downbeat_phase(beats, notes, bar)
+        phase = phase if better is None else better
     bpm = 60.0 / float(np.median(np.diff(beats)))
     return BeatGrid(
         beats=[round(float(b), 4) for b in beats],
-        downbeats=[round(float(b), 4) for b in beats[phase :: grid.numerator]],
+        downbeats=[round(float(b), 4) for b in beats[phase::bar]],
         tempo_bpm=round(bpm, 2),
-        numerator=grid.numerator,
-        denominator=grid.denominator,
+        numerator=bar,
+        denominator=4,
     )
 
 

@@ -20,7 +20,7 @@ from notation_engine.pitch import NOTE_NAMES
 from notation_engine.quantize import BeatGrid, grid_events
 
 ARRANGER = "piano-arranger"
-ARRANGER_VERSION = "3"
+ARRANGER_VERSION = "4"
 
 LEVELS = ("easy", "medium", "hard", "original")
 LEFT_HANDS = ("original", "bass", "root", "octaves", "octaves_chords", "arpeggio")
@@ -161,7 +161,9 @@ def clean_melody(
     return out
 
 
-def _to_grid(line: list[_Placed], slots: int, relaxed: bool) -> list[_Placed]:
+def _to_grid(
+    line: list[_Placed], slots: int, relaxed: bool, pulse: float = 1.0
+) -> list[_Placed]:
     """Una nota por casilla; si coinciden varias queda la más larga, y sin huecos de respiración.
 
     Con `relaxed` sólo hay semicorcheas en los pulsos con tres notas o más; el resto va a
@@ -207,7 +209,7 @@ def _to_grid(line: list[_Placed], slots: int, relaxed: bool) -> list[_Placed]:
             and joined
             and joined[-1].pitch == note.pitch
             and joined[-1].end == note.position
-            and note.position % 1
+            and note.position % pulse
             and note.end - note.position <= 0.5
         ):
             joined[-1].end = note.end
@@ -254,7 +256,8 @@ def build_melody(
         return _skyline(sources.lead or sources.guitar, grid, 0.0, end)
     if not sources.voice:
         raise ArrangementError("There is no voice track to take the melody from")
-    line = _to_grid(clean_melody(sources.voice, grid, key), slots, options.level == "medium")
+    pulse = 1.5 if grid.compound else 1.0
+    line = _to_grid(clean_melody(sources.voice, grid, key), slots, options.level == "medium", pulse)
     if options.melody == "voice" or not line:
         return line
     fill = sources.lead or sources.guitar or sources.piano
@@ -358,7 +361,13 @@ def shape_third(shape: Sequence[int]) -> int:
 
 
 def _pattern(
-    kind: str, chord: Chord, level: str, meter: int, chords_above: bool, low: int
+    kind: str,
+    chord: Chord,
+    level: str,
+    meter: int,
+    chords_above: bool,
+    low: int,
+    compound: bool = False,
 ) -> list[tuple[float, float, list[int]]]:
     """Figura de un compás: (pulso, duración, notas).
 
@@ -370,6 +379,15 @@ def _pattern(
     tones = chord.triad().tones
     fifth, third = root + (tones[2] - tones[0]) % 12, root + (tones[1] - tones[0]) % 12
     fast = level in ("hard", "original")
+    # Una tercera tan grave emborrona; si la derecha ya la toca, sobra.
+    inner = [fifth] if level == "easy" or (chords_above and third < 45) else [third, fifth]
+    if compound:
+        return _compound_pattern(kind, level, root, third, fifth, inner)
+    if meter == 3 and not fast and kind != "arpeggio":  # vals: bajo y dos partes débiles
+        weak = {"root": [], "octaves": [up], "octaves_chords": [*inner, up]}[kind]
+        if kind == "root" or (kind == "octaves" and level == "easy"):
+            return [(0.0, 3.0, [root, *weak])]
+        return [(0.0, 1.0, [root]), (1.0, 1.0, weak), (2.0, 1.0, weak)]
     if kind == "root":
         if level == "easy":
             return [(0.0, float(meter), [root])]
@@ -381,8 +399,6 @@ def _pattern(
         step = 0.5 if fast else 1.0
         return [(b, step, [up if i % 2 else root]) for i, b in enumerate(_steps(meter, step))]
     if kind == "octaves_chords":
-        # Una tercera tan grave emborrona; si la derecha ya la toca, sobra.
-        inner = [fifth] if level == "easy" or (chords_above and third < 45) else [third, fifth]
         if level == "easy":
             return [
                 (b, 2.0, [*inner, up] if i % 2 else [root])
@@ -405,6 +421,34 @@ def _pattern(
     return [(b, 0.5, [turn[i % 8]]) for i, b in enumerate(_steps(meter, 0.5))]
 
 
+def _compound_pattern(
+    kind: str, level: str, root: int, third: int, fifth: int, inner: list[int]
+) -> list[tuple[float, float, list[int]]]:
+    """Las mismas figuras en 6/8: dos pulsos de tres corcheas."""
+    up = root + 12
+    fast = level in ("hard", "original")
+    if kind == "arpeggio":
+        if level == "easy":
+            return [(0.0, 1.0, [root]), (1.0, 0.5, [fifth]), (1.5, 1.0, [up]), (2.5, 0.5, [fifth])]
+        turn = (
+            [root, fifth, up, third + 12, up, fifth]
+            if fast
+            else [root, third, fifth, up, fifth, third]
+        )
+        return [(i / 2, 0.5, [pitch]) for i, pitch in enumerate(turn)]
+    if level == "easy" and kind != "octaves_chords":
+        return [(0.0, 3.0, [root] if kind == "root" else [root, up])]
+    if kind == "root":
+        return [(0.0, 1.5, [root]), (1.5, 1.5, [root])]
+    if kind == "octaves":
+        if fast:
+            return [(i / 2, 0.5, [up if i % 3 else root]) for i in range(6)]
+        return [(0.0, 1.5, [root]), (1.5, 1.5, [up])]
+    if fast:
+        return [(i / 2, 0.5, inner if i % 3 else [root, up]) for i in range(6)]
+    return [(0.0, 1.5, [root]), (1.5, 1.5, [*inner, up])]
+
+
 def _steps(meter: int, step: float) -> list[float]:
     return [i * step for i in range(int(meter / step + 1e-6))]
 
@@ -416,7 +460,7 @@ def _spans(chords: Sequence[Chord], grid: BeatGrid) -> list[tuple[float, float, 
         start = chord.start
         while start < chord.end - 1e-6:
             offset = grid.locate(start)[1] - 1
-            stop = min(chord.end, start + max(1.0, grid.numerator - offset))
+            stop = min(chord.end, start + max(1.0, grid.bar - offset))
             out.append((start, stop, chord))
             start = stop
     return out
@@ -429,7 +473,7 @@ def pattern_left(options: ArrangeOptions, chords: Sequence[Chord], grid: BeatGri
     low = 36 if options.right == "chords" else 40
     for start, stop, chord in _spans(chords, grid):
         for offset, length, pitches in _pattern(
-            options.left, chord, options.level, grid.numerator, above, low
+            options.left, chord, options.level, grid.bar, above, low, grid.compound
         ):
             position = start + offset
             if position >= stop - 1e-6:
@@ -450,6 +494,9 @@ def bass_left(
     """La línea real del bajo; donde no toca, la nota más grave del piano o la tónica."""
     low_piano = [n for n in sources.piano if n["pitch_midi"] <= 52]
     slots = {"easy": 1, "medium": 2}.get(options.level, 4)
+    skip = 2  # en «fácil», una nota cada dos negras; en 6/8, una por pulso
+    if grid.compound and options.level == "easy":
+        slots, skip = 2, 3
     out: list[_Placed] = []
     for start, stop, chord in _spans(chords, grid):
         found: dict[int, _Placed] = {}
@@ -459,7 +506,7 @@ def bass_left(
                 slot = round(position * slots)
                 if not start - 1e-6 <= slot / slots < stop - 1e-6:
                     continue
-                if options.level == "easy" and (slot - round(start)) % 2:
+                if options.level == "easy" and (slot - round(start * slots)) % skip:
                     continue
                 pitch = n["pitch_midi"]
                 rival = found.get(slot)
@@ -509,7 +556,7 @@ def _piano_hands(sources: Sources, grid: BeatGrid) -> list[_Placed]:
     ]
 
 
-def thin_out(notes: Sequence[_Placed], level: str) -> list[_Placed]:
+def thin_out(notes: Sequence[_Placed], level: str, compound: bool = False) -> list[_Placed]:
     """Simplifica lo tocado: rejilla más gruesa y menos notas por mano, sin perder los extremos."""
     if level == "original":
         return list(notes)
@@ -518,6 +565,8 @@ def thin_out(notes: Sequence[_Placed], level: str) -> list[_Placed]:
         "medium": (2, {RIGHT: 3, LEFT: 2}),
         "hard": (4, {RIGHT: 4, LEFT: 3}),
     }[level]
+    if compound:
+        slots = max(2, slots)
     out: list[_Placed] = []
     for hand in (RIGHT, LEFT):
         groups: dict[int, dict[int, _Placed]] = {}
@@ -525,7 +574,7 @@ def thin_out(notes: Sequence[_Placed], level: str) -> list[_Placed]:
             if note.hand != hand:
                 continue
             slot = round(note.position * slots)
-            if level == "easy" and abs(note.position - slot) > 0.3:
+            if level == "easy" and abs(note.position * slots - slot) > 0.3:
                 continue
             rival = groups.setdefault(slot, {}).get(note.pitch)
             if rival is None or rival.end < note.end:
@@ -568,6 +617,9 @@ def _chord_attacks(
         if options.level == "original":
             inside = [s / 2 for s in sorted(played) if start < s / 2 < stop - 1e-6]
             starts = [start, *inside]
+        elif grid.compound and options.level != "easy":
+            taps = (0, 1, 1.5, 2.5) if options.level == "hard" else (0, 1.5)
+            starts = [start + o for o in taps if start + o < stop - 1e-6]
         elif options.level == "hard":
             # Negras con anticipación: el acompañamiento pop de siempre.
             starts = [start + o for o in (0, 1, 1.5, 2.5, 3) if start + o < stop - 1e-6]
@@ -610,6 +662,11 @@ def melody_right(
     if options.right == "melody":
         return out
     level = _LEVEL[options.level]
+    every = level.chord_every
+    if grid.compound:
+        every = 3.0 if options.level == "easy" else 1.5
+    elif grid.bar == 3 and every > 1:
+        every = 3.0
     onsets = [n.position for n in melody]
     for start, stop, chord in _spans(chords, grid):
         heard = (
@@ -620,7 +677,7 @@ def melody_right(
         shape = voice_chord(chord, options.chords, heard, options.level != "easy")
         position = start
         while position < stop - 1e-6:
-            window = min(stop, position + level.chord_every)
+            window = min(stop, position + every)
             index = bisect_right(onsets, position + 1e-6) - 1
             sounding = index >= 0 and melody[index].end > position + 1e-6
             if sounding and onsets[index] >= position - 1e-6:
@@ -810,7 +867,7 @@ def arrange(
 
     if options.right == "original":
         _register(melody, 60)
-        right = thin_out([n for n in piano if n.hand == RIGHT], options.level)
+        right = thin_out([n for n in piano if n.hand == RIGHT], options.level, grid.compound)
         right = original_right(options, right, melody)
     elif options.right == "chords":
         right = chords_right(options, sources, chords, grid)
@@ -824,7 +881,7 @@ def arrange(
         part = [n for n in piano if n.hand == reach or (reach is None and n.pitch < 60)]
         for note in part:
             note.hand = LEFT
-        left = thin_out(part, options.level)
+        left = thin_out(part, options.level, grid.compound)
     elif options.left == "bass":
         left = bass_left(sources, options, chords, grid)
     else:

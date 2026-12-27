@@ -146,7 +146,8 @@ def quantize_onsets(notes: list[_Note], grid: BeatGrid, cfg: NotationConfig) -> 
             beats.setdefault(index, {RIGHT: [], LEFT: []})[hand].append(group)
     if not beats:
         return
-    states = list(product(SUBDIVISION_COST, SUBDIVISION_COST))
+    allowed = [s for s in SUBDIVISION_COST if not (grid.compound and s % 3 == 0)]
+    states = list(product(allowed, allowed))
     ternary = {s: (s[0] % 3 == 0, s[1] % 3 == 0) for s in states}
     order = sorted(beats)
     costs = dict.fromkeys(states, 0.0)
@@ -204,7 +205,7 @@ def _bar_end(grid: BeatGrid, position: float) -> float:
     if k < len(starts):
         return float(starts[k])
     last = starts[-1]
-    return last + ((position + 1e-6 - last) // grid.numerator + 1) * grid.numerator
+    return last + ((position + 1e-6 - last) // grid.bar + 1) * grid.bar
 
 
 def _nice_length(length: float, limit: float) -> float:

@@ -10,9 +10,10 @@ export interface ArrangementOptions {
   level: string;
   semitones: number;
   tempo: string;
+  meter: string;
 }
 
-interface Choice {
+export interface Choice {
   value: string;
   label: string;
 }
@@ -62,6 +63,15 @@ const TEMPO: Choice[] = [
   { value: "keep", label: "Exactly as detected" },
 ];
 
+export const METERS: Choice[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "4/4", label: "4/4" },
+  { value: "3/4", label: "3/4 · waltz" },
+  { value: "6/8", label: "6/8" },
+  { value: "5/4", label: "5/4" },
+  { value: "7/4", label: "7/4" },
+];
+
 const PRESETS: { id: string; label: string; hint: string; options: Partial<ArrangementOptions> }[] = [
   {
     id: "solo",
@@ -97,6 +107,7 @@ const DEFAULTS: ArrangementOptions = {
   level: "medium",
   semitones: 0,
   tempo: "auto",
+  meter: "auto",
 };
 
 export function semitoneLabel(semitones: number): string {
@@ -105,7 +116,7 @@ export function semitoneLabel(semitones: number): string {
   return `${semitones > 0 ? "+" : "−"}${tones} ${tones === 1 ? "tone" : "tones"}`;
 }
 
-function Field({
+export function Field({
   label,
   value,
   choices,
@@ -243,6 +254,12 @@ export default function ArrangementPanel({
         value={options.tempo}
         choices={TEMPO}
         onChange={(tempo) => set({ tempo })}
+      />
+      <Field
+        label="TIME SIGNATURE"
+        value={options.meter}
+        choices={METERS}
+        onChange={(meter) => set({ meter })}
       />
       <button
         type="button"

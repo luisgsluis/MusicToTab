@@ -128,7 +128,14 @@ Con la canción transcrita, «Create a piano score» genera pistas nuevas para t
 derecha, la izquierda, la forma de los acordes, el nivel de dificultad, el tono y el tempo. Los acordes se detectan y van
 cifrados sobre la partitura. El tono también se puede cambiar por separado en el MP3 y en el MIDI y PDF.
 
-El compás se supone 4/4 y la melodía sale de la pista de voz: con coros puede saltar de una voz a otra.
+La melodía sale de la pista de voz: con coros puede saltar de una voz a otra.
+
+### Compás
+
+Los pulsos y el compás (4/4, 3/4, 6/8, 5/4 o 7/4) se detectan con [beat_this](https://github.com/CPJKU/beat_this), que
+va en el grupo de dependencias `quality`; los pesos se buscan en `MTT_BEAT_THIS_CHECKPOINT` y `Dockerfile.quality` ya los
+trae. Sin ellos los pulsos salen de `librosa` y siempre es 4/4. También se puede elegir a mano al transcribir y al crear
+una versión para piano. Es uno para toda la canción y, ante la duda, 4/4.
 
 ### Imagen de MuScriptor para CPU (opcional)
 

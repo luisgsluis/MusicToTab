@@ -124,6 +124,25 @@ async def _create(client: AsyncClient, headers, song, **body):
     )
 
 
+@pytest.mark.parametrize(("meter", "beats", "unit"), [("3/4", "3", "4"), ("6/8", "6", "8")])
+async def test_time_signature_can_be_chosen(
+    client: AsyncClient, auth_headers, song, meter: str, beats: str, unit: str
+):
+    r = await _create(client, auth_headers, song, right="chords", melody="none", meter=meter)
+    assert r.status_code == 201, r.text
+    version = r.json()["versions"][0]
+    assert f"{version['parameters']['numerator']}/{version['parameters']['denominator']}" == meter
+    xml = (
+        await client.get(f"/v1/score-versions/{version['id']}/musicxml", headers=auth_headers)
+    ).text
+    assert f"<beats>{beats}</beats>" in xml and f"<beat-type>{unit}</beat-type>" in xml
+
+
+async def test_unknown_time_signature_is_rejected(client: AsyncClient, auth_headers, song):
+    r = await _create(client, auth_headers, song, right="chords", melody="none", meter="9/2")
+    assert r.status_code == 422
+
+
 async def test_accompaniment_becomes_a_new_track(client: AsyncClient, auth_headers, song):
     r = await _create(client, auth_headers, song, right="chords", melody="none", left="octaves")
     assert r.status_code == 201, r.text

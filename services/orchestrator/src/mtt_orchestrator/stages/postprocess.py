@@ -25,7 +25,7 @@ from mtt_orchestrator.pipeline import StageContext, StageSpec, register_stage
 from mtt_orchestrator.stages.common import get_json, requested_instruments
 from mtt_orchestrator.stages.publish import load_version_events
 
-NOTATION_VERSION = "notation-5-string-variants"
+NOTATION_VERSION = "notation-6-meter"
 
 # Perfil conservador para que la partitura refleje las voces principales del detector sin
 # convertir activaciones fugaces de baja energía en semicorcheas accesorias. Los tiempos que
@@ -213,9 +213,15 @@ async def run(ctx: StageContext) -> dict[str, Any]:
             for e in await load_version_events(ctx.session, base_id)
             if e.type == EventType.NOTE and e.pitch_midi is not None
         ]
-    if refined:
-        grid = refine_grid(grid, heard, snares)
     notation = ctx.params.get("notation", {})
+    if refined:
+        # Un trozo suelto conserva el compás de su versión base.
+        meter = str(notation.get("meter") or "auto")
+        if regen and base is not None:
+            params = base.parameters or {}
+            meter = f"{params.get('numerator', 4)}/{params.get('denominator', 4)}"
+        trusted = str(rhythm.get("model_name", "")).startswith("beat_this")
+        grid = refine_grid(grid, heard, snares, meter=meter, trust_downbeats=trusted)
     subdivisions = _subdivisions(notation)
     preserve_microtiming = bool(notation.get("preserve_microtiming", False))
     transcribed = ctx.results["transcribe"]["instruments"]

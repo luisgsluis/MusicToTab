@@ -5,6 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppDialog } from "../../../components/AppDialog";
 import ArrangementPanel, {
+  Field,
+  METERS,
   type ArrangementOptions,
 } from "../../../components/ArrangementPanel";
 import AudioStemMixer, {
@@ -153,6 +155,7 @@ export default function ProjectPage() {
   const projectId = params.id;
   const [project, setProject] = useState<Project | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [meter, setMeter] = useState("auto");
   const [jobs, setJobs] = useState<StudioJob[]>([]);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -339,7 +342,7 @@ export default function ProjectPage() {
                   transcription_backend: transcriptionBackend,
                   instruments: [],
                   allow_fallback: false,
-                  notation: { quantization: "adaptive", preserve_microtiming: false },
+                  notation: { quantization: "adaptive", preserve_microtiming: false, meter },
                 },
           ),
         },
@@ -831,6 +834,9 @@ export default function ProjectPage() {
                     <strong title={transcriptionSourceLabel}>{transcriptionSourceLabel}</strong>
                     <small>Choose it from the audio tracks tab</small>
                   </div>
+                )}
+                {selectedAction === "transcription" && (
+                  <Field label="TIME SIGNATURE" value={meter} choices={METERS} onChange={setMeter} />
                 )}
 
                 {selectedAction === "arrangement" && (

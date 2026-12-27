@@ -192,8 +192,10 @@ async def create_arrangement(
         rhythm["denominator"],
     )
 
+    trusted = str(rhythm.get("model_name", "")).startswith("beat_this")
+
     def prepare() -> tuple[BeatGrid, list, tuple[str, str] | None]:
-        grid = refine_grid(detected, harmony, snares, body.tempo)
+        grid = refine_grid(detected, harmony, snares, body.tempo, body.meter, trusted)
         sources.piano = fuse_repeated_bass(sources.piano, grid)
         key = estimate_key(sources.harmony())
         chords = detect_chords(sources.harmony(), grid, key)

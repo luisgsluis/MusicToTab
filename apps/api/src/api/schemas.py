@@ -118,9 +118,13 @@ class GuitarSeparationRequest(BaseModel):
     audio_asset_id: str
 
 
+Meter = Literal["auto", "4/4", "3/4", "6/8", "5/4", "7/4"]
+
+
 class NotationOptions(BaseModel):
     quantization: Literal["adaptive", "straight", "triplets"] = "adaptive"
     preserve_microtiming: bool = False
+    meter: Meter = "auto"
 
 
 class TranscriptionRequest(BaseModel):
@@ -283,6 +287,7 @@ class ArrangementRequest(BaseModel):
     level: Literal["easy", "medium", "hard", "original"] = "medium"
     semitones: Semitones = 0
     tempo: Literal["auto", "keep", "half"] = "auto"
+    meter: Meter = "auto"
     name: str | None = Field(default=None, max_length=200)
 
 

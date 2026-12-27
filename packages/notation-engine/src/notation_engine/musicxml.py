@@ -33,6 +33,7 @@ from notation_engine.pitch import (
     spell_class,
     spell_pitch,
 )
+from notation_engine.quantize import bar_beats, is_compound
 from notation_engine.tablature import string_family
 
 DIVISIONS = TPB
@@ -65,7 +66,7 @@ def _grid_from_events(events: list[MusicalEvent]) -> tuple[float, int, int]:
     return tempo, num, den
 
 
-def _pickup(events: list[MusicalEvent], numerator: int) -> tuple[int, float, float | None]:
+def _pickup(events: list[MusicalEvent], bar: int) -> tuple[int, float, float | None]:
     """(primer compás, offset de anacrusa en pulsos, longitud del compás de anacrusa o None)."""
     beats0 = [
         ev.beat
@@ -78,7 +79,7 @@ def _pickup(events: list[MusicalEvent], numerator: int) -> tuple[int, float, flo
         return 1, 0.0, None
     first_beat = min(beats0)
     offset = math.floor((first_beat - 1) * 4) / 4
-    return 0, offset, numerator - offset
+    return 0, offset, bar - offset
 
 
 def confidence_color(value: float | None) -> str | None:
@@ -173,7 +174,8 @@ def events_to_musicxml(
         part = _sub(root, "part", id=part_id)
         staves = [
             build_measures(
-                tokens, lay["numerator"], n_measures, lay["first_measure"], lay["pickup_length"]
+                tokens, lay["bar"], n_measures, lay["first_measure"], lay["pickup_length"],
+                lay["pulse"],
             )
             for tokens in lay["staves"]
         ]
@@ -193,8 +195,9 @@ def events_to_musicxml(
 
 def _layout(spec: PartSpec) -> dict[str, Any]:
     tempo, numerator, denominator = _grid_from_events(spec.events)
-    first_measure, pickup_offset, pickup_length = _pickup(spec.events, numerator)
-    tokens = tokens_from_events(spec.events, numerator, first_measure, pickup_offset)
+    bar = bar_beats(numerator, denominator)
+    first_measure, pickup_offset, pickup_length = _pickup(spec.events, bar)
+    tokens = tokens_from_events(spec.events, bar, first_measure, pickup_offset)
     if _is_piano_instrument(spec.instrument):
         staves = _piano_staves(tokens)
     elif spec.instrument != "drums":
@@ -202,7 +205,7 @@ def _layout(spec: PartSpec) -> dict[str, Any]:
     else:
         staves = [tokens]
     last_end = max((t.end for t in tokens), default=0)  # ticks
-    measure_ticks = numerator * TPB
+    measure_ticks = bar * TPB
     if pickup_length is not None:
         after_pickup = max(0, last_end - int(round(pickup_length * TPB)))
         n_measures = 1 + max(1, math.ceil(after_pickup / measure_ticks))
@@ -212,6 +215,8 @@ def _layout(spec: PartSpec) -> dict[str, Any]:
     return {
         "tempo": tempo,
         "numerator": numerator,
+        "bar": bar,
+        "pulse": TPB * 3 // 2 if is_compound(numerator, denominator) else TPB,
         "denominator": denominator,
         "first_measure": first_measure,
         "pickup_length": pickup_length,
@@ -230,6 +235,7 @@ class _VoiceCtx:
     fifths: int
     key_alts: dict[str, int]
     color_by_confidence: bool
+    pulse: int = TPB  # ticks por pulso: negra, o negra con puntillo en 6/8
 
 
 def _write_part(
@@ -251,6 +257,7 @@ def _write_part(
         fifths=lay["fifths"],
         key_alts=key_alterations(lay["fifths"]),
         color_by_confidence=color_by_confidence,
+        pulse=lay["pulse"],
     )
 
     for index, m in enumerate(staves[0]):
@@ -362,20 +369,20 @@ def _write_harmony(parent: ET.Element, chord: dict[str, Any], fifths: int, offse
 BEAM_LEVELS = {"eighth": 1, "16th": 2, "32nd": 3}
 
 
-def _beams(items: list[Chord | Rest], measure_ticks: int) -> dict[int, list[str]]:
+def _beams(items: list[Chord | Rest], measure_ticks: int, pulse: int = TPB) -> dict[int, list[str]]:
     """Barras por pulso; sólo corcheas en 4/4 y 2/4 se unen de dos en dos pulsos."""
     kinds = [(duration_spec(it.duration) or ("16th", 0, None)) for it in items]
     levels = [
         BEAM_LEVELS.get(k[0], 0) if isinstance(it, Chord) else 0
         for it, k in zip(items, kinds, strict=True)
     ]
-    even = measure_ticks % (2 * TPB) == 0
+    even = pulse == TPB and measure_ticks % (2 * TPB) == 0
 
     def window(i: int) -> int:
         pair = items[i].position // (2 * TPB)
         same = [j for j, it in enumerate(items) if it.position // (2 * TPB) == pair]
         plain = all(levels[j] == 1 and kinds[j][:] == ("eighth", 0, None) for j in same)
-        return -pair - 1 if even and plain and len(same) == 4 else items[i].position // TPB
+        return -pair - 1 if even and plain and len(same) == 4 else items[i].position // pulse
 
     groups: list[list[int]] = []
     for i, level in enumerate(levels):
@@ -484,7 +491,9 @@ def _write_attributes(
     direction = _sub(measure_el, "direction", placement="above")
     metro = _sub(_sub(direction, "direction-type"), "metronome")
     _sub(metro, "beat-unit", "quarter")
-    _sub(metro, "per-minute", str(int(round(lay["tempo"]))))
+    if lay["pulse"] != TPB:
+        _sub(metro, "beat-unit-dot")
+    _sub(metro, "per-minute", str(int(round(lay["tempo"] * TPB / lay["pulse"]))))
     _sub(direction, "sound", tempo=str(int(round(lay["tempo"]))))
 
 
@@ -502,7 +511,7 @@ def _write_voice(
     harmonies: list[tuple[int, dict[str, Any]]] | None = None,
 ) -> None:
     pending = list(harmonies or [])
-    beams = {} if tab else _beams(items, measure_ticks)
+    beams = {} if tab else _beams(items, measure_ticks, ctx.pulse)
     tuplet_starts, tuplet_stops, sextuplets = _tuplets(items)
     for idx, item in enumerate(items):
         kind, dots, tuplet = duration_spec(item.duration) or ("16th", 0, None)
