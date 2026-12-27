@@ -12,7 +12,7 @@ from api.compute_control import reconcile_compute
 from api.config import Settings, get_settings
 from api.db import create_engine, create_sessionmaker
 from api.queue import close_arq_pool
-from api.routers import admin, auth, jobs, projects, system, tracks
+from api.routers import admin, arrangements, auth, jobs, projects, storage_files, system, tracks
 
 log = get_logger("api")
 
@@ -86,6 +86,8 @@ def create_app(settings: Settings | None = None, storage: Storage | None = None)
     app.include_router(projects.router)
     app.include_router(jobs.router)
     app.include_router(tracks.router)
+    app.include_router(arrangements.router)
+    app.include_router(storage_files.router)
     return app
 
 

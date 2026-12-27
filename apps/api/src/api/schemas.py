@@ -1,8 +1,9 @@
 """Esquemas de entrada/salida de la API (§9)."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
+from notation_engine import MAX_SEMITONES
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -267,8 +268,22 @@ class RegenerateRequest(BaseModel):
     notation: NotationOptions | None = None
 
 
-class ArrangeRequest(BaseModel):
-    difficulty: Literal["basic", "intermediate", "literal"] = "intermediate"
+Semitones = Annotated[int, Field(ge=-MAX_SEMITONES, le=MAX_SEMITONES)]
+
+
+class ArrangementRequest(BaseModel):
+    """Qué toca cada mano, de dónde sale la melodía y con qué dificultad."""
+
+    left: Literal["original", "bass", "root", "octaves", "octaves_chords", "arpeggio"] = (
+        "octaves_chords"
+    )
+    right: Literal["original", "melody", "melody_chords", "chords"] = "melody_chords"
+    chords: Literal["original", "standard", "simple"] = "standard"
+    melody: Literal["none", "voice", "guitar", "voice_guitar"] = "voice"
+    level: Literal["easy", "medium", "hard", "original"] = "medium"
+    semitones: Semitones = 0
+    tempo: Literal["auto", "keep", "half"] = "auto"
+    name: str | None = Field(default=None, max_length=200)
 
 
 class ExportRequest(BaseModel):
@@ -276,6 +291,7 @@ class ExportRequest(BaseModel):
     quantized: bool = True
     color_by_confidence: bool = False
     include_tab: bool = True
+    semitones: Semitones = 0
 
 
 class ExportResponse(BaseModel):

@@ -23,10 +23,12 @@ from mtt_core.models import (
     Track,
 )
 from mtt_core.storage import Storage
+from notation_engine import MAX_SEMITONES
 from observability import get_logger
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from api.audio_pitch import mix_transposed
 from api.deps import CurrentUser, SessionDep, SettingsDep
 from api.queue import get_arq_pool, purge_queued_stage_messages
 from api.schemas import (
@@ -54,6 +56,7 @@ class MixTrackRequest(BaseModel):
 
 class MixExportRequest(BaseModel):
     tracks: list[MixTrackRequest] = Field(min_length=1, max_length=16)
+    semitones: int = Field(default=0, ge=-MAX_SEMITONES, le=MAX_SEMITONES)
 
 
 async def get_owned_project(project_id: str, user: CurrentUser, session: SessionDep) -> Project:
@@ -500,7 +503,9 @@ async def export_audio_mix_mp3(
     session: SessionDep,
     storage: StorageDep,
 ):
-    """Exporta la mezcla audible de los stems seleccionados y sus volúmenes."""
+    """Exporta la mezcla audible de los stems seleccionados, con sus volúmenes y transportada.
+
+    El audio original también vale, pero solo: ya contiene todo lo demás."""
     requested_ids = [item.audio_asset_id for item in body.tracks]
     if len(set(requested_ids)) != len(requested_ids):
         raise HTTPException(
@@ -512,7 +517,7 @@ async def export_audio_mix_mp3(
             select(AudioAsset).where(
                 AudioAsset.project_id == project.id,
                 AudioAsset.id.in_(requested_ids),
-                AudioAsset.kind == "stem",
+                AudioAsset.kind.in_(("stem", "original") if len(requested_ids) == 1 else ("stem",)),
                 AudioAsset.status == "ready",
             )
         )
@@ -532,10 +537,13 @@ async def export_audio_mix_mp3(
             }
             for item in body.tracks
         ),
-        key=lambda item: item["audio_asset_id"],
+        key=lambda item: str(item["audio_asset_id"]),
     )
+    signed: object = normalized_mix
+    if body.semitones:
+        signed = {"tracks": normalized_mix, "semitones": body.semitones}
     signature = hashlib.sha256(
-        json.dumps(normalized_mix, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(signed, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     existing_rows = (
         await session.scalars(
@@ -558,16 +566,23 @@ async def export_audio_mix_mp3(
     with tempfile.TemporaryDirectory(prefix="mtt-mix-") as tmp:
         tmp_path = Path(tmp)
         sources: list[tuple[Path, float]] = []
+        fixed: list[bool] = []  # la batería no tiene tono que transportar
         for index, item in enumerate(body.tracks):
             stem = stems[item.audio_asset_id]
-            source = tmp_path / f"stem-{index}.wav"
+            source = tmp_path / f"stem-{index}{Path(stem.uri).suffix or '.wav'}"
             await storage.download_file(stem.uri, source)
             sources.append((source, item.volume))
+            fixed.append(stem.stem_name == "drums")
         target = tmp_path / "selected-stems-mix.mp3"
         try:
-            duration, sample_rate, channels = await asyncio.to_thread(
-                _mix_wavs_to_mp3, sources, target
-            )
+            if body.semitones:
+                duration, sample_rate, channels = await asyncio.to_thread(
+                    mix_transposed, sources, fixed, body.semitones, target
+                )
+            else:
+                duration, sample_rate, channels = await asyncio.to_thread(
+                    _mix_wavs_to_mp3, sources, target
+                )
         except Exception as exc:  # noqa: BLE001 — se traduce a un diagnóstico HTTP legible
             raise HTTPException(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -589,6 +604,7 @@ async def export_audio_mix_mp3(
                 "export_format": "mp3",
                 "mix_signature": signature,
                 "tracks": normalized_mix,
+                "semitones": body.semitones,
             },
         )
         await storage.upload_file(target, export.uri, "audio/mpeg")

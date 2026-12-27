@@ -338,10 +338,30 @@ async def test_exports_selected_stems_with_their_mix_volumes(
 
     invalid = await client.post(
         f"/v1/projects/{pid}/exports/audio-mix/mp3",
-        json={"tracks": [{"audio_asset_id": original_id, "volume": 1.0}]},
+        json={
+            "tracks": [
+                {"audio_asset_id": original_id, "volume": 1.0},
+                {"audio_asset_id": stem_ids[0], "volume": 1.0},
+            ]
+        },
         headers=auth_headers,
     )
-    assert invalid.status_code == 404
+    assert invalid.status_code == 404  # el original ya contiene los stems: sólo se exporta solo
+
+    lower = await client.post(
+        f"/v1/projects/{pid}/exports/audio-mix/mp3",
+        json={**request, "semitones": -4},
+        headers=auth_headers,
+    )
+    assert lower.status_code == 200, lower.text
+    assert lower.json()["id"] != payload["id"]  # otra exportación, no la de tono original
+    assert lower.json()["meta"]["semitones"] == -4
+    too_far = await client.post(
+        f"/v1/projects/{pid}/exports/audio-mix/mp3",
+        json={**request, "semitones": 13},
+        headers=auth_headers,
+    )
+    assert too_far.status_code == 422
 
 
 async def test_new_separation_replaces_audio_stems_but_keeps_midi(

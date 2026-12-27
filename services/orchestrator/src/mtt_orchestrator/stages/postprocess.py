@@ -10,18 +10,22 @@ from notation_engine import (
     BeatGrid,
     clean_hits,
     clean_notes,
+    estimate_key,
+    fuse_repeated_bass,
     grid_events,
+    notate_piano,
     quantize_hits,
     quantize_notes,
+    refine_grid,
 )
-from notation_engine.tablature import STRING_INSTRUMENTS, attach_tablature, config_for
+from notation_engine.tablature import attach_tablature, config_for, string_family
 from sqlalchemy import select
 
 from mtt_orchestrator.pipeline import StageContext, StageSpec, register_stage
 from mtt_orchestrator.stages.common import get_json, requested_instruments
 from mtt_orchestrator.stages.publish import load_version_events
 
-NOTATION_VERSION = "notation-2-readable-timing"
+NOTATION_VERSION = "notation-5-string-variants"
 
 # Perfil conservador para que la partitura refleje las voces principales del detector sin
 # convertir activaciones fugaces de baja energía en semicorcheas accesorias. Los tiempos que
@@ -167,6 +171,20 @@ def _row(event: MusicalEvent, version_id: uuid.UUID, track_id: uuid.UUID) -> Mus
     )
 
 
+MIN_NOTES_FOR_KEY = 50
+
+
+async def _heard(ctx: StageContext) -> tuple[list[dict[str, Any]], list[float]]:
+    """Todas las notas del trabajo y los golpes de caja, para ajustar la rejilla con ellos."""
+    notes: list[dict[str, Any]] = []
+    snares: list[float] = []
+    for info in ctx.results["transcribe"]["instruments"].values():
+        raw = await get_json(ctx, info["raw_key"])
+        notes += raw.get("notes") or []
+        snares += [h["onset"] for h in raw.get("hits") or [] if h["drum_class"] == "snare"]
+    return notes, snares
+
+
 async def run(ctx: StageContext) -> dict[str, Any]:
     analysis = await get_json(ctx, ctx.results["analyze"]["analysis_key"])
     rhythm = analysis["rhythm"]
@@ -177,13 +195,34 @@ async def run(ctx: StageContext) -> dict[str, Any]:
         numerator=rhythm["numerator"],
         denominator=rhythm["denominator"],
     )
+    regen = ctx.params.get("regenerate")  # {"base_version_id", "start_seconds", "end_seconds"}
+    heard, snares = await _heard(ctx)
+    refined = True
+    if regen:
+        # Un trozo suelto sigue en la rejilla de su versión base: se ajusta con las notas de ella.
+        base_id = uuid.UUID(regen["base_version_id"])
+        base = await ctx.session.get(ScoreVersion, base_id)
+        refined = bool(base and (base.parameters or {}).get("refined_grid"))
+        heard = [
+            {
+                "onset": e.time_seconds,
+                "offset": e.time_seconds + max(0.02, e.duration_seconds),
+                "pitch_midi": e.pitch_midi,
+                "velocity": e.velocity or 80,
+            }
+            for e in await load_version_events(ctx.session, base_id)
+            if e.type == EventType.NOTE and e.pitch_midi is not None
+        ]
+    if refined:
+        grid = refine_grid(grid, heard, snares)
     notation = ctx.params.get("notation", {})
     subdivisions = _subdivisions(notation)
     preserve_microtiming = bool(notation.get("preserve_microtiming", False))
     transcribed = ctx.results["transcribe"]["instruments"]
     requested = {i["type"]: i for i in requested_instruments(ctx)}
-    regen = ctx.params.get("regenerate")  # {"base_version_id", "start_seconds", "end_seconds"}
     key_info = analysis.get("key") or {}
+    if len(heard) >= MIN_NOTES_FOR_KEY and (key := estimate_key(heard)):
+        key_info = {"tonic": key[0], "mode": key[1], "confidence": None}
 
     versions: dict[str, Any] = {}
     for instrument, info in transcribed.items():
@@ -252,6 +291,7 @@ async def run(ctx: StageContext) -> dict[str, Any]:
                         "quality_checks",
                     )
                 },
+                "refined_grid": refined,
                 "tempo_bpm": grid.tempo_bpm,
                 "numerator": grid.numerator,
                 "denominator": grid.denominator,
@@ -281,16 +321,24 @@ async def run(ctx: StageContext) -> dict[str, Any]:
                 monophonic=family == "bass",
                 **note_cleanup,
             )
-            note_events = quantize_notes(
-                notes,
-                grid,
-                track_id,
-                prov,
-                subdivisions,
-                preserve_microtiming=preserve_microtiming,
-            )
+            if family == "piano":
+                notes = fuse_repeated_bass(notes, grid)
+            # Con la cuantización forzada por el usuario se respeta su rejilla nota a nota.
+            if family == "piano" and subdivisions == (4, 3):
+                note_events = notate_piano(
+                    notes, grid, track_id, prov, preserve_microtiming=preserve_microtiming
+                )
+            else:
+                note_events = quantize_notes(
+                    notes,
+                    grid,
+                    track_id,
+                    prov,
+                    subdivisions,
+                    preserve_microtiming=preserve_microtiming,
+                )
             # Digitación / tablatura para instrumentos de cuerda (F3.3, F3.5, F3.7)
-            if instrument in STRING_INSTRUMENTS:
+            if string_family(instrument):
                 inst_cfg = requested.get(instrument, {})
                 config = config_for(
                     instrument,
