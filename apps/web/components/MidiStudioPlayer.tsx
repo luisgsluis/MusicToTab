@@ -29,6 +29,8 @@ interface MidiNote {
 
 interface Props {
   tracks: PlayerTrackOption[];
+  /** Pista que se abre sola: el arreglo recién creado. */
+  initialVersionId?: string | null;
   onRenameTrack?: (track: PlayerTrackOption) => Promise<void>;
   onAssignInstrument?: (track: PlayerTrackOption, instrument: string) => Promise<void>;
   onDeleteTrack?: (track: PlayerTrackOption) => Promise<void>;
@@ -502,8 +504,16 @@ function DrumKitVisual({ activeDrums }: { activeDrums: ReadonlySet<string> }) {
   );
 }
 
+/** Un arreglo ya contiene la canción entera: suena solo, no encima de las transcripciones. */
+function initialSelection(tracks: PlayerTrackOption[], opened?: string | null): string[] {
+  if (opened && tracks.some((track) => track.versionId === opened)) return [opened];
+  const transcribed = tracks.filter((track) => !track.isArrangement);
+  return (transcribed.length > 0 ? transcribed : tracks.slice(0, 1)).map((track) => track.versionId);
+}
+
 export default function MidiStudioPlayer({
   tracks,
+  initialVersionId = null,
   onRenameTrack,
   onAssignInstrument,
   onDeleteTrack,
@@ -525,13 +535,17 @@ export default function MidiStudioPlayer({
   const divisorRef = useRef(1);
   const transposeRef = useRef(0);
   const durationRef = useRef(0);
-  const selectedRef = useRef(new Set(tracks.map((track) => track.versionId)));
+  const selectedRef = useRef(new Set(initialSelection(tracks, initialVersionId)));
   const mutedRef = useRef(new Set<string>());
   const soloRef = useRef(new Set<string>());
   const [selected, setSelected] = useState<Set<string>>(new Set(selectedRef.current));
   const [muted, setMuted] = useState<Set<string>>(new Set());
   const [solo, setSolo] = useState<Set<string>>(new Set());
-  const [focusedId, setFocusedId] = useState(tracks[0]?.versionId ?? "");
+  const [focusedId, setFocusedId] = useState(
+    tracks.find((track) => track.versionId === initialVersionId)?.versionId ??
+      tracks[0]?.versionId ??
+      "",
+  );
   const [views, setViews] = useState<Record<string, MidiView>>(
     Object.fromEntries(tracks.map((track) => [track.versionId, defaultView(track.instrument)])),
   );
@@ -1197,7 +1211,7 @@ export default function MidiStudioPlayer({
                     </button>
                   </div>
                 )}
-                {focusedTrack && <PianoKeyboardPlayer versionId={focusedTrack.versionId} instrument={focusedTrack.instrument} exportsOnly />}
+                {focusedTrack && <PianoKeyboardPlayer versionId={focusedTrack.versionId} instrument={focusedTrack.instrument} semitones={semitones} quantized={focusedTrack.isArrangement} exportsOnly />}
               </div>
             </div>
           </header>

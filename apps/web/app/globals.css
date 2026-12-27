@@ -2126,6 +2126,7 @@ button:disabled {
 
 .studio-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) 24px;
   height: calc(100dvh - var(--studio-topbar-height));
   min-height: calc(100dvh - var(--studio-topbar-height));
@@ -2617,6 +2618,59 @@ button:disabled {
   color: #cbd4e1;
   background: #0a1018;
   font-size: 0.66rem;
+}
+
+.arrangement-panel {
+  display: grid;
+}
+
+.arrangement-presets {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.arrangement-presets button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 9px;
+  border: 1px solid #2b3748;
+  border-radius: 3px;
+  color: #c5cfdd;
+  background: #101720;
+  text-align: left;
+}
+
+.arrangement-presets button.is-active {
+  border-color: rgb(66 215 189 / 60%);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.arrangement-presets strong {
+  font-size: 0.59rem;
+  letter-spacing: 0.08em;
+}
+
+.arrangement-presets small {
+  color: #8493aa;
+  font-size: 0.6rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.arrangement-transpose > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.arrangement-transpose output {
+  color: #c5cfdd;
+  letter-spacing: 0;
+}
+
+.arrangement-transpose input {
+  width: 100%;
+  accent-color: var(--accent);
 }
 
 .studio-fixed-source {
@@ -3213,7 +3267,7 @@ button:disabled {
   align-items: center;
   padding: 4px 8px;
   border-bottom: 1px solid #222c3a;
-  grid-template-columns: 76px 92px 38px minmax(115px, 1fr) 82px 42px auto 96px 78px 48px;
+  grid-template-columns: 76px 92px 38px minmax(115px, 1fr) 82px 42px 80px 96px 78px 48px;
   gap: 5px;
   color: #7c899c;
   background: #0d141d;
@@ -5322,6 +5376,10 @@ button:disabled {
     gap: 8px;
     color: #8090a5;
     background: #0e1621;
+  }
+
+  /* En los hijos y no en la tarjeta: su opacidad dejaría el menú de la pista debajo de las demás. */
+  .mixer-track-mobile:not(.is-active) > :is(header, .mini-waveform, label) {
     opacity: 0.72;
   }
 
@@ -5329,7 +5387,6 @@ button:disabled {
     border-color: rgb(66 215 189 / 55%);
     color: #d8e3ef;
     box-shadow: inset 3px 0 var(--accent);
-    opacity: 1;
   }
 
   .mixer-track-mobile > header {

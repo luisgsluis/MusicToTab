@@ -9,6 +9,10 @@ interface Props {
   versionId: string;
   instrument: string;
   exportsOnly?: boolean;
+  /** Tono elegido en el estudio; sin él vale el del propio reproductor. */
+  semitones?: number;
+  /** Un arreglo se escribe en pulsos exactos: su MIDI es el de la partitura. */
+  quantized?: boolean;
 }
 
 export interface PianoHandNote {
@@ -314,7 +318,7 @@ export function assignPianoHands(notes: PianoHandNote[]): Map<string, PianoHand>
   return assignments;
 }
 
-export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly = false }: Props) {
+export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly = false, semitones, quantized = false }: Props) {
   const playerIdRef = useRef(`${versionId}-keyboard`);
   const eventsRef = useRef<PianoNote[]>([]);
   const instrumentRef = useRef<Smplr | null>(null);
@@ -646,6 +650,10 @@ export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly
     }
   }
 
+  const exportSemitones = semitones ?? transpose;
+  const keySuffix =
+    exportSemitones === 0 ? "" : `${exportSemitones > 0 ? "+" : ""}${exportSemitones}-`;
+
   async function downloadMidi() {
     setExporting("midi");
     setExportError(null);
@@ -654,12 +662,12 @@ export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly
         `/v1/score-versions/${versionId}/exports`,
         {
           method: "POST",
-          body: JSON.stringify({ format: "midi", quantized: false }),
+          body: JSON.stringify({ format: "midi", quantized, semitones: exportSemitones }),
         },
         true,
       );
       if (!result.download_url) throw new Error("The MIDI export has no download URL");
-      triggerDownload(result.download_url, downloadFilename(instrument, "transcription.mid"));
+      triggerDownload(result.download_url, downloadFilename(instrument, `${keySuffix}transcription.mid`));
     } catch (caught) {
       setExportError(caught instanceof Error ? caught.message : "Could not download the MIDI file");
     } finally {
@@ -674,7 +682,7 @@ export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly
     let score: { clear(): void } | null = null;
     try {
       const [xml, osmdModule, jspdfModule, svg2pdfModule] = await Promise.all([
-        fetchMusicXml(versionId, false),
+        fetchMusicXml(versionId, false, exportSemitones),
         import("opensheetmusicdisplay"),
         import("jspdf"),
         import("svg2pdf.js"),
@@ -711,16 +719,23 @@ export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly
         backend: "svg",
         pageFormat: "A4_P",
         pageBackgroundColor: "#FFFFFF",
-        drawingParameters: "compacttight",
         drawTitle: true,
       });
       score = osmd;
+      // Cuatro compases por línea como mucho: con más, las semicorcheas se montan.
+      osmd.EngravingRules.RenderXMeasuresPerLineAkaSystem = 4;
       await osmd.load(xml);
-      osmd.zoom = 0.78;
+      osmd.zoom = 0.7;
       osmd.render();
 
       const pages = [...renderHost.querySelectorAll("svg")];
       if (pages.length === 0) throw new Error("Could not lay out the score for PDF export");
+      // Los silencios ocultos llegan en un color transparente que svg2pdf pintaría en negro.
+      renderHost.querySelectorAll('[fill="#00000000"]').forEach((hidden) => hidden.remove());
+      // svg2pdf no dibuja textos con el tamaño en puntos, que es como llega el tempo.
+      for (const text of renderHost.querySelectorAll<SVGTextElement>('text[font-size$="pt"]')) {
+        text.setAttribute("font-size", `${(parseFloat(text.getAttribute("font-size") ?? "12") * 4) / 3}px`);
+      }
 
       const pdf = new jspdfModule.jsPDF({
         orientation: "portrait",
@@ -746,7 +761,7 @@ export default function PianoKeyboardPlayer({ versionId, instrument, exportsOnly
           height,
         });
       }
-      pdf.save(downloadFilename(instrument, "score.pdf"));
+      pdf.save(downloadFilename(instrument, `${keySuffix}score.pdf`));
     } catch (caught) {
       setExportError(caught instanceof Error ? caught.message : "Could not generate the PDF");
     } finally {

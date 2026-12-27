@@ -304,3 +304,30 @@ test("Lead y Rhythm sustituyen a la pista Guitar original tras el split", async 
   await expect(page.getByText("Lead guitar", { exact: true })).toHaveCount(2);
   await expect(page.getByText("Rhythm guitar", { exact: true })).toHaveCount(2);
 });
+
+test("el original y las pistas separadas no suenan a la vez", async ({ page }, testInfo) => {
+  test.skip(!["phone-reference", "desktop"].includes(testInfo.project.name), "Flujo funcional");
+  await openAudio(page);
+  const rows = page.locator(
+    testInfo.project.name === "desktop" ? ".mixer-track-desktop" : ".mixer-track-mobile",
+  );
+  const include = (index: number) => rows.nth(index).locator(".mixer-select-toggle");
+  const pressed = () =>
+    rows.locator(".mixer-select-toggle").evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute("aria-pressed") === "true"),
+    );
+  const before = await pressed();
+  expect(before[0]).toBe(false);
+  expect(before.slice(1)).toContain(true);
+
+  await include(0).click();
+  expect(await pressed()).toEqual(before.map((_, index) => index === 0));
+  await include(0).click();
+  expect(await pressed()).toEqual(before);
+
+  // Solo sobre el original lo activa; volver a una pista lo quita.
+  await rows.nth(0).locator(".solo").click();
+  expect(await pressed()).toEqual(before.map((_, index) => index === 0));
+  await include(1).click();
+  expect(await pressed()).toEqual(before.map((_, index) => index === 1));
+});

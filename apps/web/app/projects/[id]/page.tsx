@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppDialog } from "../../../components/AppDialog";
+import ArrangementPanel, {
+  type ArrangementOptions,
+} from "../../../components/ArrangementPanel";
 import AudioStemMixer, {
   type AudioMixerTrack,
   type TrackTranscriptionBackend,
@@ -130,7 +133,7 @@ function instrumentLabel(instrument: string): string {
 }
 
 type TranscriptionEngine = "muscriptor";
-type ProjectAction = "separation" | "transcription";
+type ProjectAction = "separation" | "transcription" | "arrangement";
 type TrackTab = "audio" | "transcriptions";
 
 function computeDeviceLabel(device?: string | null) {
@@ -158,6 +161,7 @@ export default function ProjectPage() {
   const [selectedAction, setSelectedAction] = useState<ProjectAction>("separation");
   const [activeTab, setActiveTab] = useState<TrackTab>("audio");
   const [mountedTabs, setMountedTabs] = useState<Set<TrackTab>>(() => new Set(["audio"]));
+  const [newArrangementId, setNewArrangementId] = useState<string | null>(null);
   const [transcriptionSourceId, setTranscriptionSourceId] = useState<string | null>(null);
   const [pendingCompletionView, setPendingCompletionView] = useState<"audio" | "midi" | null>(null);
   const sources = useRef<Map<string, EventSource>>(new Map());
@@ -345,6 +349,25 @@ export default function ProjectPage() {
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function createArrangement(options: ArrangementOptions) {
+    setError(null);
+    setBusy("Writing the piano score…");
+    try {
+      const track = await apiFetch<Track>(
+        `/v1/projects/${projectId}/arrangements`,
+        { method: "POST", body: JSON.stringify(options) },
+        true,
+      );
+      setNewArrangementId(track.versions[0]?.id ?? null);
+      await reload();
+      selectTrackTab("transcriptions");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the piano score");
     } finally {
       setBusy(null);
     }
@@ -593,10 +616,11 @@ export default function ProjectPage() {
   const latestMidiByInstrument = new Map<string, PlayerTrackOption>();
   let currentMidiEngine: TranscriptionEngine | "legacy" | null = null;
   tracks.forEach((track) => {
-    if (!track.source_type.startsWith("transcription")) return;
+    const isArrangement = track.source_type === "arrangement";
+    if (!isArrangement && !track.source_type.startsWith("transcription")) return;
     const latestVersion = track.versions.at(-1);
     if (!latestVersion) return;
-    currentMidiEngine = versionEngine(latestVersion);
+    if (!isArrangement) currentMidiEngine = versionEngine(latestVersion);
     latestMidiByInstrument.set(track.id, {
       trackId: track.id,
       versionId: latestVersion.id,
@@ -605,9 +629,15 @@ export default function ProjectPage() {
       label: track.display_name?.trim() || instrumentLabel(track.instrument),
       revision: latestVersion.revision,
       nEvents: latestVersion.n_events,
+      isArrangement,
     });
   });
   const playerTracks = [...latestMidiByInstrument.values()];
+  const hasTranscribed = (family: string) =>
+    playerTracks.some(
+      (track) =>
+        !track.isArrangement && (track.sourceInstrument ?? track.instrument).includes(family),
+    );
 
   const stemColors: Record<string, string> = {
     vocals: "#f973a9",
@@ -789,6 +819,10 @@ export default function ProjectPage() {
                     <input type="radio" name="project-action" checked={selectedAction === "transcription"} onChange={() => { setSelectedAction("transcription"); setTranscriptionSourceId(null); }} />
                     <i>♪</i><div><strong>TRANSCRIBE</strong><small>Generate MIDI tracks</small></div>
                   </label>
+                  <label className={selectedAction === "arrangement" ? "is-active" : ""}>
+                    <input type="radio" name="project-action" checked={selectedAction === "arrangement"} onChange={() => setSelectedAction("arrangement")} />
+                    <i>𝄞</i><div><strong>PIANO SCORE</strong><small>Melody, chords, bass, level and key</small></div>
+                  </label>
                 </div>
 
                 {selectedAction === "transcription" && (
@@ -799,6 +833,20 @@ export default function ProjectPage() {
                   </div>
                 )}
 
+                {selectedAction === "arrangement" && (
+                  <ArrangementPanel
+                    disabled={!!busy || !playerTracks.some((track) => !track.isArrangement)}
+                    hasPiano={hasTranscribed("piano")}
+                    hasGuitar={hasTranscribed("guitar")}
+                    hasVoice={latestAudioStems.has("vocals") || hasTranscribed("voice")}
+                    onCreate={(options) => void createArrangement(options)}
+                  />
+                )}
+                {selectedAction === "arrangement" && !playerTracks.some((track) => !track.isArrangement) && (
+                  <p className="studio-inline-error">Transcribe the song or its piano first.</p>
+                )}
+
+                {selectedAction !== "arrangement" && (<>
                 <button
                   type="button"
                   className="process-button"
@@ -818,6 +866,7 @@ export default function ProjectPage() {
                 <div className={`engine-health ${selectedEngineAvailable ? "is-ready" : ""}`}>
                   <i /> {selectedEngineAvailable ? "ENGINE READY" : "ENGINE UNAVAILABLE"}
                 </div>
+                </>)}
                 {selectedAction === "separation" && capabilities?.profiles.quality.available === false && <p className="studio-inline-error">{capabilities.profiles.quality.reason}</p>}
                 {selectedAction === "transcription" && muscriptorCapability?.available !== true && <p className="studio-inline-error">{muscriptorCapability?.reason ?? "MuScriptor is not ready"}</p>}
               </>
@@ -872,6 +921,7 @@ export default function ProjectPage() {
                 <MidiStudioPlayer
                   key={`midi-${playerTracks.map((track) => `${track.versionId}:${track.instrument}:${track.label}`).join("-")}`}
                   tracks={playerTracks}
+                  initialVersionId={newArrangementId}
                   onRenameTrack={renameTrack}
                   onAssignInstrument={assignTrackInstrument}
                   onDeleteTrack={deleteTrack}
