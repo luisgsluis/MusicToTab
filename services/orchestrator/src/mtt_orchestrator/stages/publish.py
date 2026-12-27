@@ -210,7 +210,14 @@ async def run(ctx: StageContext) -> dict[str, Any]:
     for instrument, info in post["versions"].items():
         vid = uuid.UUID(info["score_version_id"])
         replacements[uuid.UUID(info["track_id"])] = vid
-        data, _ = await build_midi_export(ctx.session, ctx.project.id, [vid], tempo, num, den)
+        data, _ = await build_midi_export(
+            ctx.session,
+            ctx.project.id,
+            [vid],
+            info.get("tempo_bpm", tempo),
+            info.get("numerator", num),
+            info.get("denominator", den),
+        )
         exp = await _store_export(ctx, f"{base}/{instrument}.mid", data, "audio/midi", "midi", vid)
         exports[instrument] = {"export_id": str(exp.id), "key": exp.uri, "bytes": len(data)}
         xml = await build_musicxml_export(ctx.session, [vid], title=ctx.project.title)

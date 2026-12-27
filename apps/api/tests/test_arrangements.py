@@ -231,3 +231,46 @@ async def test_arrangement_needs_owner(client: AsyncClient, auth_headers, song):
     await client.post("/v1/auth/login", json=creds)
     headers = {"X-CSRF-Token": client.cookies.get("mtt_csrf")}
     assert (await _create(client, headers, song)).status_code == 404
+
+
+async def test_meter_change_creates_a_short_job(
+    client: AsyncClient, auth_headers, song, fake_pool
+):
+    url = f"/v1/projects/{song['project']}/meter"
+    bad = await client.post(url, headers=auth_headers, json={"meter": "9/8"})
+    assert bad.status_code == 422
+    r = await client.post(url, headers=auth_headers, json={"meter": "3/4"})
+    assert r.status_code == 202, r.text
+    assert r.json()["kind"] == "renotation"
+    assert r.json()["estimated_stages"] == ["postprocess", "publish"]
+    assert fake_pool.jobs[-1][0][2] == "postprocess"
+    again = await client.post(url, headers=auth_headers, json={"meter": "4/4"})
+    assert again.status_code == 409
+
+
+async def test_meter_change_needs_a_transcription(client: AsyncClient, auth_headers):
+    created = await client.post(
+        "/v1/projects", headers=auth_headers, json={"title": "Empty", "rights_confirmed": True}
+    )
+    r = await client.post(
+        f"/v1/projects/{created.json()['id']}/meter", headers=auth_headers, json={"meter": "3/4"}
+    )
+    assert r.status_code == 409
+
+
+async def test_arranges_after_changing_the_meter(client: AsyncClient, auth_headers, song):
+    """Las versiones reescritas son de un trabajo sin análisis propio: lo llevan apuntado."""
+    app = client._transport.app  # type: ignore[attr-defined]
+    async with create_sessionmaker(app.state.engine)() as s:
+        job = ProcessingJob(
+            project_id=uuid.UUID(song["project"]), kind="renotation", state="completed", params={}
+        )
+        s.add(job)
+        await s.flush()
+        for version in await s.scalars(select(ScoreVersion)):
+            key = f"projects/{song['project']}/jobs/{version.job_id}/analysis.json"
+            version.parameters = {"sources": {"analysis_key": key}}
+            version.job_id = job.id
+        await s.commit()
+    r = await _create(client, auth_headers, song, right="chords", melody="none")
+    assert r.status_code == 201, r.text

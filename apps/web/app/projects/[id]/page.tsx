@@ -239,7 +239,7 @@ export default function ProjectPage() {
           es.close();
           sources.current.delete(jobId);
           if (job.state === "completed") {
-            const targetTab = job.kind === "transcription" ? "transcriptions" : "audio";
+            const targetTab = ["transcription", "renotation"].includes(job.kind) ? "transcriptions" : "audio";
             setActiveTab(targetTab);
             if (!dialogOpen && Date.now() > interactionUntil.current) {
               selectStudioView(targetTab === "audio" ? "audio" : "midi");
@@ -352,6 +352,31 @@ export default function ProjectPage() {
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function changeMeter() {
+    const confirmed = await askConfirmation({
+      title: "CHANGE TIME SIGNATURE",
+      message:
+        "The transcribed tracks will be written again from their saved notes. Piano scores already created keep their own time signature.",
+      confirmLabel: "Rewrite scores",
+    });
+    if (!confirmed) return;
+    setError(null);
+    setBusy("Rewriting the scores…");
+    try {
+      const job = await apiFetch<StudioJob>(
+        `/v1/projects/${projectId}/meter`,
+        { method: "POST", body: JSON.stringify({ meter }) },
+        true,
+      );
+      setJobs((previous) => [job, ...previous]);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the time signature");
     } finally {
       setBusy(null);
     }
@@ -636,6 +661,15 @@ export default function ProjectPage() {
     });
   });
   const playerTracks = [...latestMidiByInstrument.values()];
+  const currentMeters = [
+    ...new Set(
+      tracks
+        .filter((track) => track.source_type.startsWith("transcription"))
+        .map((track) => track.versions.at(-1)?.parameters)
+        .filter((params) => params?.numerator && params?.denominator)
+        .map((params) => `${params?.numerator}/${params?.denominator}`),
+    ),
+  ];
   const hasTranscribed = (family: string) =>
     playerTracks.some(
       (track) =>
@@ -837,6 +871,21 @@ export default function ProjectPage() {
                 )}
                 {selectedAction === "transcription" && (
                   <Field label="TIME SIGNATURE" value={meter} choices={METERS} onChange={setMeter} />
+                )}
+                {selectedAction === "transcription" && playerTracks.some((track) => !track.isArrangement) && (
+                  <div className="meter-rewrite">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => void changeMeter()}
+                      disabled={!!busy || activeJobs.length > 0}
+                    >
+                      APPLY TO CURRENT SCORES
+                    </button>
+                    <small>
+                      Now in {currentMeters.join(", ") || "4/4"}. Takes seconds, no new transcription.
+                    </small>
+                  </div>
                 )}
 
                 {selectedAction === "arrangement" && (

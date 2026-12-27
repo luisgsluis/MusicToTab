@@ -2868,6 +2868,22 @@ button:disabled {
   margin-top: 2px;
 }
 
+.meter-rewrite {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+.meter-rewrite button {
+  width: 100%;
+  min-height: 44px;
+}
+
+.meter-rewrite small {
+  color: #718096;
+  font-size: 0.6rem;
+}
+
 .transcription-source {
   display: grid;
   min-width: 0;

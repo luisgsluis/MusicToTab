@@ -136,6 +136,8 @@ Los pulsos y el compás (4/4, 3/4, 6/8, 5/4 o 7/4) se detectan con [beat_this](h
 va en el grupo de dependencias `quality`; los pesos se buscan en `MTT_BEAT_THIS_CHECKPOINT` y `Dockerfile.quality` ya los
 trae. Sin ellos los pulsos salen de `librosa` y siempre es 4/4. También se puede elegir a mano al transcribir y al crear
 una versión para piano. Es uno para toda la canción y, ante la duda, 4/4.
+El compás de lo ya transcrito se puede cambiar con «Apply to current scores»: reescribe las pistas desde las notas
+guardadas, en segundos y sin volver a pasar los modelos.
 
 ### Imagen de MuScriptor para CPU (opcional)
 

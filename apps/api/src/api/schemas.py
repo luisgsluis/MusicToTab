@@ -127,6 +127,12 @@ class NotationOptions(BaseModel):
     meter: Meter = "auto"
 
 
+class MeterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    meter: Meter
+
+
 class TranscriptionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

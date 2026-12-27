@@ -18,11 +18,20 @@ from mtt_core.compute_timeline import (
     compute_timeline,
     new_compute_event,
 )
-from mtt_core.jobs import STAGES, TERMINAL_STATES, JobState, stages_for_job
+from mtt_core.jobs import (
+    RENOTATION,
+    RENOTATION_STAGES,
+    STAGES,
+    TERMINAL_STATES,
+    JobState,
+    stages_for_job,
+)
 from mtt_core.models import (
     AudioAsset,
     ProcessingJob,
     Project,
+    ScoreVersion,
+    Track,
 )
 from mtt_core.queues import stage_dispatch_id, stage_queue
 from mtt_core.storage import Storage
@@ -37,6 +46,7 @@ from api.routers.projects import OwnedProject
 from api.schemas import (
     GuitarSeparationRequest,
     JobResponse,
+    MeterRequest,
     SeparationRequest,
     TranscriptionRequest,
 )
@@ -352,7 +362,9 @@ async def reject_active_generation(session: SessionDep, project: Project) -> Non
     active = await session.scalar(
         select(ProcessingJob).where(
             ProcessingJob.project_id == project.id,
-            ProcessingJob.kind.in_(("separation", "guitar_separation", "transcription")),
+            ProcessingJob.kind.in_(
+                ("separation", "guitar_separation", "transcription", RENOTATION)
+            ),
             ProcessingJob.state.not_in(TERMINAL_STATES),
         )
     )
@@ -693,6 +705,50 @@ async def create_transcription(
     return job_response(job)
 
 
+@router.post(
+    "/projects/{project_id}/meter",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobResponse,
+)
+async def change_meter(
+    body: MeterRequest,
+    project: OwnedProject,
+    session: SessionDep,
+    settings: SettingsDep,
+    pool: ArqPoolDep,
+):
+    """Reescribe las transcripciones con otro compás desde las notas guardadas, sin modelos."""
+    await reject_active_generation(session, project)
+    transcribed = await session.scalar(
+        select(ScoreVersion.id)
+        .join(Track, Track.id == ScoreVersion.track_id)
+        .where(Track.project_id == project.id, Track.source_type.like("transcription%"))
+        .limit(1)
+    )
+    if transcribed is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Transcribe the song first")
+    job = ProcessingJob(
+        project_id=project.id,
+        kind=RENOTATION,
+        state=JobState.QUEUED,
+        stage=RENOTATION_STAGES[0],
+        params={
+            "notation": {"meter": body.meter},
+            "execution_profile": "fast",
+            "execution_target": "cpu",
+            "dispatch_generation": 0,
+        },
+        max_retries=settings.job_max_retries,
+        trace_id=current_trace_id(),
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    await enqueue_stage(pool, job, RENOTATION_STAGES[0])
+    log.info("job.created", job_id=str(job.id), project_id=str(project.id), meter=body.meter)
+    return job_response(job)
+
+
 async def get_owned_job(job_id: str, user: CurrentUser, session: SessionDep) -> ProcessingJob:
     try:
         jid = uuid.UUID(job_id)
@@ -766,8 +822,6 @@ async def delete_job(job: OwnedJob, session: SessionDep):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Cancel the job before deleting it (it is still running)"
         )
-    from mtt_core.models import ScoreVersion
-
     await session.execute(
         update(ScoreVersion).where(ScoreVersion.job_id == job.id).values(job_id=None)
     )

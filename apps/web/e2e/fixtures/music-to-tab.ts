@@ -317,6 +317,22 @@ export async function installMusicToTabMocks(
       await fulfillJson(route, currentTracks);
       return;
     }
+    if (method === "POST" && path === `/v1/projects/${PROJECT_ID}/meter`) {
+      const job = {
+        ...jobs[0],
+        job_id: "job-meter-0004",
+        kind: "renotation",
+        state: "queued",
+        stage: "postprocess",
+        detail: "Generating the score…",
+        progress: 0,
+        compute_phase: null,
+        estimated_stages: ["postprocess", "publish"],
+      };
+      currentJobs = [job, ...currentJobs];
+      await fulfillJson(route, job, 202);
+      return;
+    }
     const trackUpdateMatch = path.match(/^\/v1\/tracks\/(track-\d+)$/);
     if (method === "PATCH" && trackUpdateMatch) {
       const body = request.postDataJSON() as { instrument?: string; display_name?: string };

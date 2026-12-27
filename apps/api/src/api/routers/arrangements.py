@@ -106,6 +106,9 @@ async def _read_analysis(
     for start in versions:
         version: ScoreVersion | None = start
         while version is not None:
+            key = ((version.parameters or {}).get("sources") or {}).get("analysis_key")
+            if key and await storage.head(key) is not None:
+                return dict(json.loads(await storage.get_bytes(key)))
             if version.job_id is not None:
                 key = f"projects/{project_id}/jobs/{version.job_id}/analysis.json"
                 if await storage.head(key) is not None:

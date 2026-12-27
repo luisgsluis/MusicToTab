@@ -56,3 +56,17 @@ test("cancela, reanuda y borra mediante controles propios de la aplicación", as
   await dialog.getByRole("button", { name: "Delete job" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("reescribe las partituras con otro compás sin transcribir otra vez", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone-reference", "Flujo funcional único");
+  await installMusicToTabMocks(page, { initialJobs: [] });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.locator(".workflow-selector").getByText("TRANSCRIBE", { exact: true }).click();
+  await page.getByLabel("TIME SIGNATURE").selectOption("3/4");
+
+  const request = page.waitForRequest((r) => r.url().endsWith("/meter") && r.method() === "POST");
+  await page.getByRole("button", { name: "APPLY TO CURRENT SCORES" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Rewrite scores" }).click();
+  expect((await request).postDataJSON()).toEqual({ meter: "3/4" });
+  await expect(page.getByRole("button", { name: "APPLY TO CURRENT SCORES" })).toBeDisabled();
+});

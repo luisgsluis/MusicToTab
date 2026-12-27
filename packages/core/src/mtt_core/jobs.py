@@ -43,8 +43,18 @@ GUITAR_SEPARATION_STAGES: tuple[str, ...] = (
 )
 
 
+# Reescribir las transcripciones con otro compás desde las notas guardadas.
+RENOTATION = "renotation"
+RENOTATION_STAGES: tuple[str, ...] = (
+    "postprocess",
+    "publish",
+)
+
+
 def stages_for_job(kind: str) -> tuple[str, ...]:
     """Etapas visibles y ejecutables para cada funcionalidad de producto."""
+    if kind == RENOTATION:
+        return RENOTATION_STAGES
     return SEPARATION_STAGES if kind in {"separation", "guitar_separation"} else STAGES
 
 
