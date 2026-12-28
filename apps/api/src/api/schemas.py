@@ -68,6 +68,12 @@ class UploadResponse(BaseModel):
     expires_in: int
 
 
+class WaveformResponse(BaseModel):
+    step_seconds: float
+    # dBFS de cada tramo.
+    levels: list[int]
+
+
 class AssetResponse(BaseModel):
     id: str
     kind: str

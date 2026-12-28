@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { apiFetch } from "../lib/api";
 import { useModalFocusTrap } from "../lib/modal-focus";
 import { SongAudio, takeStage } from "../lib/song-audio";
+import { waveformBars, type Waveform } from "../lib/waveforms";
 
 export interface AudioMixerTrack {
   id: string;
@@ -25,6 +26,8 @@ interface Mp3ExportResponse {
 
 interface Props {
   tracks: AudioMixerTrack[];
+  /** Lo que suena cada pista, para dibujarla. */
+  waveforms?: Map<string, Waveform>;
   /** Lo que dura la canción. */
   duration?: number | null;
   /** Enlace nuevo de una pista, si el que había ha caducado. */
@@ -44,6 +47,7 @@ interface Props {
 const SPECTRUM_BANDS = 64;
 const SPECTRUM_MIN_HZ = 40;
 const SPECTRUM_MAX_HZ = 16_000;
+const WAVEFORM_BARS = 104;
 const DEFAULT_VOLUME = 0.86;
 /** Al arrastrar la posición o el tono no se vuelve a empezar en cada paso. */
 const SETTLE_MS = 140;
@@ -55,33 +59,25 @@ function formatTime(seconds: number): string {
   return `${minutes}:${(safe % 60).toFixed(1).padStart(4, "0")}`;
 }
 
-function seedFor(value: string): number {
-  return [...value].reduce((seed, character) => (seed * 31 + character.charCodeAt(0)) % 997, 17);
-}
-
 function TrackWaveform({
   track,
+  waveform,
   position,
   duration,
   onSeek,
 }: {
   track: AudioMixerTrack;
+  waveform?: Waveform;
   position: number;
   duration: number;
   onSeek: (value: number) => void;
 }) {
-  const seed = seedFor(track.id);
+  const bars = useMemo(() => waveformBars(waveform, WAVEFORM_BARS), [waveform]);
   return (
     <div className="mini-waveform">
       <span aria-hidden="true">
-        {Array.from({ length: 52 }, (_, index) => (
-          <i
-            key={index}
-            style={{
-              height: `${18 + ((seed * (index + 5) + index * index * 13) % 76)}%`,
-              background: track.color,
-            }}
-          />
+        {bars.map((height, index) => (
+          <i key={index} style={{ height: `${Math.max(4, height * 94)}%`, background: track.color }} />
         ))}
         <b style={{ left: `${duration > 0 ? (position / duration) * 100 : 0}%` }} />
       </span>
@@ -100,6 +96,7 @@ function TrackWaveform({
 
 export default function AudioStemMixer({
   tracks,
+  waveforms,
   duration: songDuration,
   freshUrl,
   mixExportUrl,
@@ -599,7 +596,7 @@ export default function AudioStemMixer({
               </div>
               <strong>{track.label}</strong>
               <span className="mixer-track-kind">{track.kind === "mix" ? "MIX" : "STEM"}</span>
-              <TrackWaveform track={track} position={position} duration={duration} onSeek={seek} />
+              <TrackWaveform track={track} waveform={waveforms?.get(track.id)} position={position} duration={duration} onSeek={seek} />
               <input
                 className="mixer-volume"
                 type="range"
@@ -692,7 +689,7 @@ export default function AudioStemMixer({
                   onClick={() => setOpenTrackMenu((current) => current === track.id ? null : track.id)}
                 >•••</button>
               </header>
-              <TrackWaveform track={track} position={position} duration={duration} onSeek={seek} />
+              <TrackWaveform track={track} waveform={waveforms?.get(track.id)} position={position} duration={duration} onSeek={seek} />
               <label className="mixer-mobile-volume">
                 <span>Volume</span>
                 <input

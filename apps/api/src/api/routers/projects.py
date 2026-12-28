@@ -39,6 +39,7 @@ from api.schemas import (
     ProjectUpdate,
     UploadRequest,
     UploadResponse,
+    WaveformResponse,
 )
 from api.storage import get_storage, sniff_audio_mime
 
@@ -650,6 +651,58 @@ async def get_asset(
     return await asset_response(asset, storage)
 
 
+# Al cambiar el cálculo, subir la versión: lo guardado con la anterior deja de usarse.
+WAVEFORM_VERSION = 1
+WAVEFORM_STEP = 0.25
+WAVEFORM_FLOOR = -90
+
+
+def _waveform_key(asset: AudioAsset) -> str:
+    return f"projects/{asset.project_id}/waveforms/{asset.id}-{WAVEFORM_VERSION}.json"
+
+
+def _waveform_levels(path: Path) -> list[int]:
+    """Volumen (dBFS, RMS) de cada tramo de la pista, sin cargarla entera en memoria."""
+    with sf.SoundFile(path) as audio:
+        size = max(1, round(audio.samplerate * WAVEFORM_STEP))
+        levels: list[int] = []
+        for block in audio.blocks(blocksize=size, dtype="float32", always_2d=True):
+            rms = float(np.sqrt(np.mean(np.square(block)))) if len(block) else 0.0
+            level = 20 * np.log10(rms) if rms > 0 else WAVEFORM_FLOOR
+            levels.append(max(WAVEFORM_FLOOR, round(level)))
+    return levels
+
+
+@router.get("/projects/{project_id}/assets/{asset_id}/waveform", response_model=WaveformResponse)
+async def get_waveform(
+    asset_id: uuid.UUID, project: OwnedProject, session: SessionDep, storage: StorageDep
+):
+    """Cuánto suena una pista a lo largo de la canción. Se calcula una vez y queda guardado."""
+    asset = await session.get(AudioAsset, asset_id)
+    if (
+        asset is None
+        or asset.project_id != project.id
+        or asset.kind not in ("original", "stem")
+        or asset.status != "ready"
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio track not found")
+    key = _waveform_key(asset)
+    if await storage.head(key) is not None:
+        return json.loads(await storage.get_bytes(key))
+    with tempfile.TemporaryDirectory(prefix="mtt-waveform-") as tmp:
+        source = Path(tmp) / "audio"
+        await storage.download_file(asset.uri, source)
+        try:
+            levels = await asyncio.to_thread(_waveform_levels, source)
+        except sf.LibsndfileError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY, "Could not read the audio track"
+            ) from exc
+    waveform = {"step_seconds": WAVEFORM_STEP, "levels": levels}
+    await storage.put_bytes(key, json.dumps(waveform).encode(), "application/json")
+    return waveform
+
+
 @router.delete("/projects/{project_id}/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_asset(
     asset_id: str, project: OwnedProject, session: SessionDep, storage: StorageDep
@@ -673,6 +726,10 @@ async def delete_asset(
             await storage.delete_object(asset.uri)
         except Exception as exc:  # noqa: BLE001 — el objeto puede no existir ya
             log.warning("asset.delete_object_failed", uri=asset.uri, error=str(exc))
+    try:
+        await storage.delete_object(_waveform_key(asset))
+    except Exception as exc:  # noqa: BLE001 — puede no haberse calculado nunca
+        log.warning("asset.delete_waveform_failed", asset_id=asset_id, error=str(exc))
     await session.delete(asset)
     await session.commit()
     log.info("asset.deleted", asset_id=asset_id, kind=asset.kind)

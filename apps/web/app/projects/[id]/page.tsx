@@ -17,6 +17,7 @@ import {
   type StudioJob,
 } from "../../../components/JobCenter";
 import MidiStudioPlayer from "../../../components/MidiStudioPlayer";
+import { useWaveforms } from "../../../lib/waveforms";
 import PlayAlong, { type PlayAlongScore } from "../../../components/PlayAlong";
 import { ProjectStudioShell } from "../../../components/ProjectStudioShell";
 import RequestDialog, { type PreviousVersion } from "../../../components/RequestDialog";
@@ -164,6 +165,10 @@ export default function ProjectPage() {
   const [playing, setPlaying] = useState<PlayAlongScore | null>(null);
   const [mixerMix, setMixerMix] = useState<Map<string, number>>(new Map());
   const [playMix, setPlayMix] = useState<Map<string, number> | null>(null);
+  const waveforms = useWaveforms(
+    projectId,
+    assets.filter((asset) => asset.kind === "original" || asset.kind === "stem").map((asset) => asset.id),
+  );
   const [finished, setFinished] = useState<{ job: StudioJob } | null>(null);
   const mixKey = useRef("");
   const knownStates = useRef<Map<string, string>>(new Map());
@@ -859,6 +864,7 @@ export default function ProjectPage() {
               <AudioStemMixer
                   key={`audio-workspace-${audioMixerTracks.map((track) => track.id).join("-")}`}
                   tracks={audioMixerTracks}
+                  waveforms={waveforms}
                   duration={projectAudio?.duration_seconds}
                   freshUrl={freshAudioUrl}
                   mixExportUrl={`/v1/projects/${projectId}/exports/audio-mix/mp3`}
@@ -949,6 +955,7 @@ export default function ProjectPage() {
           tracks={audioMixerTracks.map(playable)}
           duration={projectAudio.duration_seconds ?? undefined}
           mix={currentMix}
+          waveforms={waveforms}
           onMixChange={setPlayMix}
           freshUrl={freshAudioUrl}
           onSeparate={

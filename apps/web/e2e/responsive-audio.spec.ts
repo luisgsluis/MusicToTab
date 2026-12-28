@@ -244,3 +244,20 @@ test("el original y las pistas separadas no suenan a la vez", async ({ page }, t
   await include(1).click();
   expect(await pressed()).toEqual(before.map((_, index) => index === 1));
 });
+
+test("el dibujo de cada pista es el de su sonido", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone-reference", "Flujo funcional único");
+  await openAudio(page);
+  const bars = (label: string) =>
+    page
+      .locator(".mixer-track-mobile")
+      .filter({ hasText: label })
+      .locator(".mini-waveform i")
+      .evaluateAll((items) => items.map((item) => parseFloat((item as HTMLElement).style.height)));
+  await expect.poll(async () => Math.max(...(await bars("Drums")))).toBeGreaterThan(50);
+  const drums = await bars("Drums");
+  // Calla los primeros 20 segundos de 248.
+  expect(drums.slice(0, 8).every((height) => height < 5)).toBe(true);
+  expect(drums.slice(9).every((height) => height > 50)).toBe(true);
+  expect((await bars("Vocals"))[0]).toBeGreaterThan(50);
+});

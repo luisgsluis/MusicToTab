@@ -173,6 +173,45 @@ async def test_separation_is_a_two_stage_job_and_exports_stem_mp3(
     assert sf.info(io.BytesIO(mp3)).format == "MP3"
 
 
+async def test_waveform_says_when_a_track_sounds(client: AsyncClient, auth_headers, storage):
+    pid = await _create_project(client, auth_headers)
+    asset_id = await _upload_ready_asset(client, auth_headers, pid, storage)
+    sm = create_sessionmaker(client._transport.app.state.engine)  # type: ignore[attr-defined]
+    song = np.concatenate([np.zeros(16_000), 0.5 * np.ones(8_100)]).astype(np.float32)
+    buffer = io.BytesIO()
+    sf.write(buffer, np.stack([song, song], axis=1), 8_000, format="WAV")
+    async with sm() as session:
+        stem = AudioAsset(
+            project_id=uuid.UUID(pid),
+            kind="stem",
+            uri=f"projects/{pid}/assets/drums.wav",
+            status="ready",
+            stem_name="drums",
+            parent_asset_id=uuid.UUID(asset_id),
+        )
+        session.add(stem)
+        await session.commit()
+        stem_id, stem_key = str(stem.id), stem.uri
+    await storage.put_bytes(stem_key, buffer.getvalue(), "audio/wav")
+    url = f"/v1/projects/{pid}/assets/{stem_id}/waveform"
+    first = await client.get(url, headers=auth_headers)
+    assert first.status_code == 200, first.text
+    assert first.json() == {"step_seconds": 0.25, "levels": [-90] * 8 + [-6] * 5}
+
+    # Queda guardada, y se va con la pista.
+    await storage.put_bytes(stem_key, b"", "audio/wav")
+    assert (await client.get(url, headers=auth_headers)).json() == first.json()
+    deleted = await client.delete(f"/v1/projects/{pid}/assets/{stem_id}", headers=auth_headers)
+    assert deleted.status_code == 204
+    assert (await client.get(url, headers=auth_headers)).status_code == 404
+    assert await storage.delete_prefix(f"projects/{pid}/waveforms/") == 0
+    # El original también, y con lo que no se puede leer no se inventa nada.
+    original = f"/v1/projects/{pid}/assets/{asset_id}/waveform"
+    assert (await client.get(original, headers=auth_headers)).status_code in (200, 422)
+    missing = f"/v1/projects/{pid}/assets/{uuid.uuid4()}/waveform"
+    assert (await client.get(missing, headers=auth_headers)).status_code == 404
+
+
 async def test_guitar_stem_can_be_split_into_lead_and_rhythm_job(
     client: AsyncClient, auth_headers, storage, fake_pool, test_settings
 ):

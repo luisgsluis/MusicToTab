@@ -112,3 +112,42 @@ test("cambiar de pistas mientras carga, y con los enlaces caducados, suena igual
   await expect(reader.getByRole("alert")).toHaveCount(0);
   await expect(reader.getByText(`Bar 2 of ${SCORE_BARS}`)).toBeVisible();
 });
+
+test("avisa si lo elegido no se oye hasta pasados dos compases", async ({ page }) => {
+  await openSong(page);
+  await page.getByRole("button", { name: /^Play along with/ }).first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  const notice = reader.locator(".play-along-entry");
+  const only = async (...names: string[]) => {
+    for (const name of ["Vocals", "Piano", "Bass", "Drums", "Guitar", "Other"]) {
+      const track = reader.getByRole("button", { name, exact: true });
+      const on = (await track.getAttribute("aria-pressed")) === "true";
+      if (on !== names.includes(name)) await track.click();
+    }
+  };
+
+  // Con todas suena desde el principio.
+  await expect(notice).toHaveCount(0);
+  await only("Drums");
+  await expect(notice).toContainText("Drums starts at 0:20");
+  await expectInsideViewport(page, ".play-along-entry");
+  await only("Drums", "Guitar");
+  await expect(notice).toContainText("Mix starts at 0:12");
+  // Con una que suene ya no hace falta, y entrar en el segundo compás no es tardar.
+  await only("Drums", "Vocals");
+  await expect(notice).toHaveCount(0);
+  await only("Bass");
+  await expect(notice).toHaveCount(0);
+  await only();
+  await expect(notice).toHaveCount(0);
+
+  await only("Drums");
+  await reader.getByRole("button", { name: "▶ Play" }).click();
+  await expect(notice).toContainText("Drums starts at 0:20");
+  await notice.getByRole("button", { name: /^Go to bar/ }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "❚❚ Pause" })).toBeVisible();
+  await reader.getByRole("button", { name: "❚❚ Pause" }).click();
+  await expect(notice).toHaveCount(0);
+});

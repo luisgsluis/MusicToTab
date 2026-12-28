@@ -3467,10 +3467,6 @@ button:disabled {
   cursor: pointer;
 }
 
-.audio-mixer > audio {
-  display: none;
-}
-
 /* MIDI lab */
 
 .midi-studio {
@@ -7037,6 +7033,11 @@ button:disabled {
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 
+.play-along-top { grid-area: 1 / 1; }
+.play-along-count { grid-area: 2 / 1; }
+.play-along-stage { grid-area: 3 / 1; }
+.play-along-transport { grid-area: 4 / 1; }
+
 .play-along-top,
 .play-along-transport {
   display: flex;
@@ -7171,6 +7172,30 @@ button:disabled {
 
 .play-along-count.is-active b {
   display: block;
+}
+
+/* En la franja de la entrada, que en ese momento no se usa: no tapa la música. */
+.play-along-entry {
+  z-index: 1;
+  display: flex;
+  margin: 0;
+  padding: 0 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #fff4d6;
+  font-weight: 600;
+  grid-area: 2 / 1;
+}
+
+.play-along-entry button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #b98a1c;
+  border-radius: 6px;
+  color: #3d2c00;
+  background: #fff;
+  cursor: pointer;
 }
 
 .play-along-stage {

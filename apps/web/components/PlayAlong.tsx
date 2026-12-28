@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { engraveScore, splitIntoLines, type ScoreLine } from "../lib/engraving";
 import { useModalFocusTrap } from "../lib/modal-focus";
+import { soundStart, type Waveform } from "../lib/waveforms";
 import { SongAudio, takeStage } from "../lib/song-audio";
 import {
   barAt,
@@ -29,6 +30,8 @@ interface Props {
   /** Lo que suena, con su volumen: empieza con lo elegido en el mezclador. */
   mix: Map<string, number>;
   onMixChange: (mix: Map<string, number>) => void;
+  /** Lo que suena cada pista: avisa si lo elegido tarda en entrar. */
+  waveforms?: Map<string, Waveform>;
   onSeparate?: () => void;
   /** Enlace nuevo de una pista, si el que había ha caducado. */
   freshUrl?: (trackId: string) => Promise<string | null>;
@@ -43,6 +46,7 @@ export default function PlayAlong({
   duration,
   mix,
   onMixChange,
+  waveforms,
   onSeparate,
   freshUrl,
   onClose,
@@ -52,6 +56,8 @@ export default function PlayAlong({
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"stopped" | "loading" | "playing">("stopped");
   const [bar, setBar] = useState(0);
+  /** Compás desde el que se escucha lo elegido: donde se empezó o donde se cambió la mezcla. */
+  const [heardFrom, setHeardFrom] = useState(0);
   const [progress, setProgress] = useState("");
   const [count, setCount] = useState<{ label: number; total: number; accent: boolean } | null>(null);
   const [stage, setStage] = useState({ width: 0, height: 0 });
@@ -208,6 +214,23 @@ export default function PlayAlong({
   useEffect(() => {
     if (timeline && state !== "playing") showAt(bar, barStart(timeline.bars[bar]));
   }, [bar, showAt, state, timeline]);
+
+  useEffect(() => {
+    if (state !== "playing") setHeardFrom(bar);
+  }, [bar, state]);
+  useEffect(() => setHeardFrom(barRef.current), [mix]);
+
+  /** Todo lo elegido calla más de dos compases: sin avisar parecería que no funciona. */
+  const entry = useMemo(() => {
+    if (!timeline || !waveforms || mix.size === 0) return null;
+    const { bars } = timeline;
+    const seconds = soundStart(waveforms, mix.keys(), barStart(bars[heardFrom]));
+    if (seconds === null || seconds <= barEnd(bars[Math.min(heardFrom + 1, bars.length - 1)])) return null;
+    const only = mix.size === 1 ? tracks.find((track) => mix.has(track.id)) : undefined;
+    const name = !only ? "Mix" : only.kind === "mix" ? "Original" : only.label;
+    const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    return { bar: barAt(timeline, seconds + 0.12), text: `${name} starts at ${time}` };
+  }, [heardFrom, mix, timeline, tracks, waveforms]);
 
   const halt = useCallback(() => {
     attemptRef.current += 1;
@@ -366,6 +389,12 @@ export default function PlayAlong({
           <b ref={leadHeadRef} />
         </div>
       </div>
+      {entry && bar < entry.bar && !stripActive && (
+        <p className="play-along-entry" role="status">
+          <span>{entry.text}</span>
+          <button type="button" onClick={() => pick(entry.bar)}>Go to bar {entry.bar + 1}</button>
+        </p>
+      )}
 
       <div ref={stageRef} className="play-along-stage">
         {error ? (

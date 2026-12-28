@@ -81,6 +81,9 @@ function toneBytes(hz: number, from: number, to: number): Buffer {
   return out;
 }
 
+/** Segundo en el que entra cada pista; las demás, desde el principio. */
+export const ENTRIES: Record<string, number> = { bass: 2, guitar: 12, drums: 20 };
+
 const instruments = [
   "voice",
   "acoustic_piano",
@@ -413,6 +416,15 @@ export async function installMusicToTabMocks(
     }
     if (method === "GET" && path === `/v1/projects/${PROJECT_ID}`) {
       await fulfillJson(route, project);
+      return;
+    }
+    const drawn = assets.find((asset) => path.endsWith(`/assets/${asset.id}/waveform`));
+    if (method === "GET" && drawn) {
+      const silent = (ENTRIES[drawn.stem_name ?? ""] ?? 0) * 4;
+      await fulfillJson(route, {
+        step_seconds: 0.25,
+        levels: Array.from({ length: 994 }, (_, index) => (index < silent ? -90 : -20)),
+      });
       return;
     }
     if (method === "GET" && path === `/v1/projects/${PROJECT_ID}/assets`) {
