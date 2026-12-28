@@ -17,6 +17,7 @@ import {
   type StudioJob,
 } from "../../../components/JobCenter";
 import MidiStudioPlayer from "../../../components/MidiStudioPlayer";
+import type { AskRendition } from "../../../lib/song-audio";
 import { useWaveforms } from "../../../lib/waveforms";
 import PlayAlong, { type PlayAlongScore } from "../../../components/PlayAlong";
 import { ProjectStudioShell } from "../../../components/ProjectStudioShell";
@@ -215,23 +216,29 @@ export default function ProjectPage() {
     },
     [projectId],
   );
-  /** De dos en dos, que es lo que hace a la vez el servidor. */
-  const pitchQueue = useRef<Promise<unknown>[]>([Promise.resolve(), Promise.resolve()]);
-  const pitchedUrl = useCallback(
-    (id: string, semitones: number) => {
-      const lane = pitchQueue.current.shift()!;
-      const answer = lane.then(() =>
-        apiFetch<{ download_url: string }>(
-          `/v1/projects/${projectId}/assets/${id}/pitched`,
-          { method: "POST", body: JSON.stringify({ semitones }) },
+  /** De tres en tres, que es lo que hace a la vez el servidor. */
+  const renditionQueue = useRef<Promise<unknown>[]>([Promise.resolve(), Promise.resolve(), Promise.resolve()]);
+  const askRendition = useCallback<AskRendition>(
+    (id, { semitones, tempo }, stillWanted) => {
+      const lane = renditionQueue.current.shift()!;
+      const answer = lane.then(() => {
+        if (!stillWanted()) throw new Error("No longer needed");
+        return apiFetch<{ download_url: string }>(
+          `/v1/projects/${projectId}/assets/${id}/renditions`,
+          { method: "POST", body: JSON.stringify({ semitones, tempo_percent: tempo }) },
           true,
-        ),
-      );
-      pitchQueue.current.push(answer.catch(() => undefined));
+        );
+      });
+      renditionQueue.current.push(answer.catch(() => undefined));
       return answer.then((body) => body.download_url);
     },
     [projectId],
   );
+  /** Al abrir la partitura se sigue a la velocidad a la que se estaba tocando. */
+  const tempoRef = useRef(100);
+  const rememberTempo = useCallback((tempo: number) => {
+    tempoRef.current = tempo;
+  }, []);
   /** La mezcla del mezclador es la que se oye al tocar, hasta que se elija otra allí. */
   const rememberMix = useCallback((mix: Map<string, number>) => {
     const key = JSON.stringify([...mix]);
@@ -884,7 +891,7 @@ export default function ProjectPage() {
                   waveforms={waveforms}
                   duration={projectAudio?.duration_seconds}
                   freshUrl={freshAudioUrl}
-                  pitched={pitchedUrl}
+                  askRendition={askRendition}
                   mixExportUrl={`/v1/projects/${projectId}/exports/audio-mix/mp3`}
                   silenced={playing !== null}
                   onMixChange={rememberMix}
@@ -903,7 +910,8 @@ export default function ProjectPage() {
                   recordingDuration={projectAudio?.duration_seconds}
                   waveforms={waveforms}
                   freshUrl={freshAudioUrl}
-                  pitched={pitchedUrl}
+                  askRendition={askRendition}
+                  onTempoChange={rememberTempo}
                   onPlayAlong={
                     projectAudio?.download_url
                       ? (track, semitones) => setPlaying({ versionId: track.versionId, label: track.label, semitones })
@@ -975,13 +983,16 @@ export default function ProjectPage() {
       {playing && projectAudio && (
         <PlayAlong
           score={playing}
+          instrument={playerTracks.find((track) => track.versionId === playing.versionId)?.instrument}
           tracks={audioMixerTracks.map(playable)}
           duration={projectAudio.duration_seconds ?? undefined}
           mix={currentMix}
           waveforms={waveforms}
           onMixChange={setPlayMix}
           freshUrl={freshAudioUrl}
-          pitched={pitchedUrl}
+          askRendition={askRendition}
+          initialTempo={tempoRef.current}
+          onTempoChange={rememberTempo}
           onSeparate={
             latestAudioStems.size === 0
               ? () => { setPlaying(null); setRequest({ mode: "want", goal: "stems" }); }

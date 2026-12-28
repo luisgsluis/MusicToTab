@@ -2,18 +2,21 @@
 
 import asyncio
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from mtt_core.models import AudioAsset
 
 # Al cambiar un cálculo, subir su versión: lo guardado con la anterior deja de usarse.
 WAVEFORM_VERSION = 1
-PITCH_VERSION = 1
-# Tonos que se guardan de cada pista: cada uno ocupa lo que un WAV entero.
-KEPT_PITCHES = 2
+RENDITION_VERSION = 1
+# De cada pista se guardan las últimas usadas: cada una ocupa como un WAV entero, o más.
+KEPT_RENDITIONS = 3
 
-# Cada transporte ocupa un núcleo y varios cientos de MB.
-_shifting = asyncio.Semaphore(2)
+# Cada una ocupa un núcleo y varios cientos de MB; las muy largas, más de 1 GB y de una en una.
+_rendering = asyncio.Semaphore(3)
+_rendering_long = asyncio.Lock()
+LONG_SECONDS = 600
 _in_progress: dict[str, asyncio.Lock] = {}
 
 
@@ -21,17 +24,21 @@ def waveform_key(asset: AudioAsset) -> str:
     return f"projects/{asset.project_id}/waveforms/{asset.id}-{WAVEFORM_VERSION}.json"
 
 
-def pitched_key(asset: AudioAsset, semitones: int) -> str:
-    return f"projects/{asset.project_id}/pitched/{asset.id}/{semitones}-{PITCH_VERSION}.wav"
+def rendition_key(asset: AudioAsset, semitones: int, tempo_percent: int) -> str:
+    """La pista en otro tono o a otra velocidad."""
+    name = f"{semitones}-at-{tempo_percent}-{RENDITION_VERSION}.wav"
+    return f"projects/{asset.project_id}/renditions/{asset.id}/{name}"
 
 
-def kept_pitches(asset: AudioAsset) -> list[int]:
-    return list((asset.meta or {}).get("pitched") or [])
+def kept_renditions(asset: AudioAsset) -> list[tuple[int, int]]:
+    """[(semitonos, velocidad en %)], la última usada primero."""
+    return [(int(tone), int(tempo)) for tone, tempo in (asset.meta or {}).get("renditions") or []]
 
 
 def derived_keys(asset: AudioAsset) -> list[str]:
     """Lo que hay que borrar cuando se borra la pista."""
-    return [waveform_key(asset), *(pitched_key(asset, value) for value in kept_pitches(asset))]
+    renditions = [rendition_key(asset, *value) for value in kept_renditions(asset)]
+    return [waveform_key(asset), *renditions]
 
 
 def preparing(key: str) -> asyncio.Lock:
@@ -39,9 +46,12 @@ def preparing(key: str) -> asyncio.Lock:
     return _in_progress.setdefault(key, asyncio.Lock())
 
 
-async def shift_file(source: Path, target: Path, semitones: int) -> None:
-    """Transporta en otro proceso: el motor no suelta el intérprete y pararía la API entera."""
-    async with _shifting:
+async def render_file(
+    source: Path, target: Path, semitones: int, tempo_percent: int, seconds: float
+) -> None:
+    """Va en otro proceso: el motor no suelta el intérprete y pararía la API entera."""
+    long = seconds * 100 / tempo_percent > LONG_SECONDS
+    async with _rendering_long if long else nullcontext(), _rendering:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -49,6 +59,7 @@ async def shift_file(source: Path, target: Path, semitones: int) -> None:
             str(source),
             str(target),
             str(semitones),
+            str(tempo_percent),
             stderr=asyncio.subprocess.PIPE,
         )
         try:

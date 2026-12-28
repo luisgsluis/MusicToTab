@@ -53,8 +53,8 @@ export const TONES: Record<string, number> = Object.fromEntries(
 const TONE_RATE = 16_000;
 
 /** WAV PCM de 16 bits tan largo como la canción; solo se calcula el trozo pedido. */
-function toneBytes(hz: number, from: number, to: number): Buffer {
-  const size = Math.round(assets[0].duration_seconds * TONE_RATE) * 2;
+function toneBytes(hz: number, from: number, to: number, speed: number, silent: number): Buffer {
+  const size = Math.round((assets[0].duration_seconds / speed) * TONE_RATE) * 2;
   const head = Buffer.alloc(44);
   head.write("RIFF", 0);
   head.writeUInt32LE(36 + size, 4);
@@ -74,11 +74,25 @@ function toneBytes(hz: number, from: number, to: number): Buffer {
     if (byte < 44) out[byte - from] = head[byte];
     else {
       const frame = (byte - 44) >> 1;
-      const value = Math.round(Math.sin((2 * Math.PI * hz * frame) / TONE_RATE) * 3_000) & 0xffff;
+      const level = frame < silent * TONE_RATE ? 0 : 3_000;
+      const value = Math.round(Math.sin((2 * Math.PI * hz * frame) / TONE_RATE) * level) & 0xffff;
       out[byte - from] = byte % 2 === 0 ? value & 0xff : value >> 8;
     }
   }
   return out;
+}
+
+/** Lo que suena la partitura, sea la nota que sea: no coincide con ninguna pista. */
+export const SCORE_TONE = 400;
+
+/** Sonidos de instrumento como los que se bajan de verdad, todos con el mismo tono. */
+function soundfont(): string {
+  const wav = toneBytes(SCORE_TONE, 0, 43 + TONE_RATE * 2 * 4, 1, 0);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  const sample = `data:audio/wav;base64,${wav.toString("base64")}`;
+  const names = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+  const notes = [2, 3, 4, 5, 6].flatMap((octave) => names.map((name) => `"${name}${octave}": "${sample}",`));
+  return `MIDI.Soundfont.test = {\n${notes.join("\n")}\n}`;
 }
 
 /** Segundo en el que entra cada pista; las demás, desde el principio. */
@@ -290,6 +304,30 @@ function scoreXml() {
   return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`;
 }
 
+/** Tablatura con un tresillo sin cerrar en el segundo compás, como sale de algunas transcripciones. */
+function tablatureXml() {
+  const tab = "<technical><string>1</string><fret>0</fret></technical>";
+  const note = (staff: number, duration: number, type: string, extra = "", marks = "") =>
+    `<note><pitch><step>E</step><octave>5</octave></pitch><duration>${duration}</duration><voice>${staff}</voice><type>${type}</type>${extra}<staff>${staff}</staff>${staff === 2 || marks ? `<notations>${marks}${staff === 2 ? tab : ""}</notations>` : ""}</note>`;
+  const rest = (staff: number, duration: number, type: string, extra = "") =>
+    `<note><rest/><duration>${duration}</duration><voice>${staff}</voice><type>${type}</type>${extra}<staff>${staff}</staff></note>`;
+  const triplet = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+  const plain = (staff: number) => note(staff, 24, "quarter").repeat(4);
+  const broken = (staff: number) =>
+    note(staff, 24, "quarter").repeat(2) +
+    rest(staff, 8, "eighth", triplet) +
+    note(staff, 8, "eighth", triplet, '<tuplet type="start" bracket="yes"/>') +
+    rest(staff, 8, "eighth", triplet) +
+    note(staff, 24, "quarter");
+  const attributes =
+    "<attributes><divisions>24</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number=\"1\"><sign>G</sign><line>2</line></clef><clef number=\"2\"><sign>TAB</sign><line>5</line></clef><staff-details number=\"2\"><staff-lines>6</staff-lines></staff-details></attributes>";
+  const measures = Array.from({ length: SCORE_BARS }, (_, index) => {
+    const bar = index === 1 ? broken : plain;
+    return `<measure number="${index + 1}">${index === 0 ? attributes : ""}${bar(1)}<backup><duration>96</duration></backup>${bar(2)}</measure>`;
+  }).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`;
+}
+
 async function fulfillJson(route: Route, value: unknown, status = 200) {
   await route.fulfill({
     status,
@@ -300,7 +338,7 @@ async function fulfillJson(route: Route, value: unknown, status = 200) {
 
 export async function installMusicToTabMocks(
   page: Page,
-  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean; tones?: { delay: number }; semitones?: number } = {},
+  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean; tones?: { delay: number; entries?: boolean }; semitones?: number; tablature?: boolean } = {},
 ) {
   let uploadAttempts = 0;
   let expired = options.expiredAudio === true;
@@ -316,8 +354,19 @@ export async function installMusicToTabMocks(
     await route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
   });
 
+  await page.route("https://gleitz.github.io/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/javascript",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: soundfont(),
+    }),
+  );
+
   await page.route("**/fixtures/tone/*.wav", async (route) => {
     const name = new URL(route.request().url()).pathname.split("/").pop()!.replace(".wav", "").replace("%40", "@");
+    const [track, , speed] = /^([^@~]+)(@shifted)?(?:~(\d+))?$/.exec(name)!.slice(1);
+    const pace = Number(speed ?? 100) / 100;
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "")!;
     await new Promise((resolve) => setTimeout(resolve, options.tones?.delay ?? 0));
     await route
@@ -326,9 +375,11 @@ export async function installMusicToTabMocks(
         contentType: "audio/wav",
         // Transportada suena 100 Hz más arriba: no coincide con ninguna otra.
         body: toneBytes(
-          TONES[name.replace("@shifted", "")] + (name.endsWith("@shifted") ? 100 : 0),
+          TONES[track] + (name.includes("@shifted") ? 100 : 0),
           Number(from),
           Number(to),
+          pace,
+          options.tones?.entries ? (ENTRIES[track] ?? 0) / pace : 0,
         ),
       })
       .catch(() => undefined);
@@ -423,15 +474,15 @@ export async function installMusicToTabMocks(
       await fulfillJson(route, project);
       return;
     }
-    const shifted = assets.find((asset) => path.endsWith(`/assets/${asset.id}/pitched`));
+    const shifted = assets.find((asset) => path.endsWith(`/assets/${asset.id}/renditions`));
     if (method === "POST" && shifted) {
-      const { semitones } = request.postDataJSON() as { semitones: number };
+      const { semitones, tempo_percent: tempo } = request.postDataJSON() as { semitones: number; tempo_percent: number };
       const name = shifted.stem_name ?? "original";
       await new Promise((resolve) => setTimeout(resolve, options.tones?.delay ?? 0));
       await fulfillJson(route, {
         download_url: AUDIO_URL.replace(
           "silence",
-          `tone/${name}${name === "drums" || semitones === 0 ? "" : "@shifted"}`,
+          `tone/${name}${name === "drums" || semitones === 0 ? "" : "@shifted"}${tempo === 100 ? "" : `~${tempo}`}`,
         ),
       });
       return;
@@ -517,7 +568,7 @@ export async function installMusicToTabMocks(
     const readingMatch = path.match(/^\/v1\/score-versions\/version-\d+\/(timeline|musicxml)$/);
     if (method === "GET" && readingMatch) {
       if (readingMatch[1] === "timeline") await fulfillJson(route, { ...timeline, semitones: options.semitones ?? 0 });
-      else await route.fulfill({ status: 200, contentType: "application/xml", body: scoreXml() });
+      else await route.fulfill({ status: 200, contentType: "application/xml", body: options.tablature ? tablatureXml() : scoreXml() });
       return;
     }
     const jobActionMatch = path.match(/^\/v1\/jobs\/([^/]+)\/(cancel|resume)$/);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { installMusicToTabMocks, PROJECT_ID, TONES } from "./fixtures/music-to-tab";
+import { installMusicToTabMocks, PROJECT_ID, SCORE_TONE, TONES } from "./fixtures/music-to-tab";
 
 // Escucha lo que sale de verdad por el altavoz: cada pista es un tono distinto.
 test.skip(({ viewport }) => viewport?.width !== 1024, "Se prueba una vez, con el tamaño de un iPad");
@@ -146,7 +146,7 @@ test("el tono: sigue sonando hasta tener el nuevo, y la batería no cambia", asy
   const pitch = page.getByRole("slider", { name: "Audio pitch shift in semitones" });
   const asked: number[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/pitched")) asked.push(request.postDataJSON().semitones);
+    if (request.url().endsWith("/renditions")) asked.push(request.postDataJSON().semitones);
   });
   // Al arrastrar solo cuenta donde se suelta.
   for (const value of ["1", "2", "3"]) await pitch.fill(value);
@@ -278,4 +278,135 @@ test("una partitura en otro tono: la grabación llega ya transportada, menos la 
   await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(expected);
   await reader.getByRole("button", { name: "❚❚ Pause" }).click();
   await expectSilence(page);
+});
+
+const clock = async (page: Page) => {
+  const [minutes, seconds] = (await page.locator(".midi-transport .transport-time").textContent())!.split(":");
+  return Number(minutes) * 60 + Number(seconds);
+};
+
+/** Segundos de canción que pasan por segundo de reloj. */
+async function pace(read: () => Promise<number>, page: Page) {
+  const from = await read();
+  const started = Date.now();
+  await page.waitForTimeout(6_000);
+  return ((await read()) - from) / ((Date.now() - started) / 1000);
+}
+
+test("en las vistas de notas se toca más despacio, también con la grabación", async ({ page }) => {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay: 0, entries: true } });
+  await page.goto(`/projects/${PROJECT_ID}?view=midi`);
+  await expect(page.getByText("Loading the notes…")).toBeHidden();
+  const tempo = page.getByRole("combobox", { name: "Tempo" });
+  // Compases de un segundo y cuatro negras.
+  await expect(tempo.locator("option:checked")).toHaveText("100% · ♩ 240");
+  await tempo.selectOption("20");
+  await expect(page.getByRole("button", { name: "Slower" })).toBeDisabled();
+
+  // Una grabación no baja tanto.
+  const choices = page.getByRole("group", { name: "What you hear" });
+  await choices.getByRole("button", { name: "Vocals", exact: true }).click();
+  await expect(tempo).toHaveValue("40");
+  await choices.getByRole("button", { name: "Drums", exact: true }).click();
+  await tempo.selectOption("50");
+  await page.getByRole("slider", { name: "MIDI position" }).fill("16");
+  await page.getByRole("button", { name: "Play MIDI" }).click();
+  await expect.poll(() => heard(page)).toEqual(tones("vocals"));
+  const speed = await pace(() => clock(page), page);
+  expect(speed).toBeGreaterThan(0.3);
+  expect(speed).toBeLessThan(0.7);
+  // La batería entra en el segundo 20 de la canción, que en el fichero lento es el 40.
+  await expect.poll(() => heard(page), { timeout: 10_000, intervals: [50] }).toEqual(tones("vocals", "drums"));
+  expect(await clock(page)).toBeGreaterThanOrEqual(19);
+  expect(await clock(page)).toBeLessThanOrEqual(21);
+
+  await page.getByRole("button", { name: "Faster" }).click();
+  await expect(tempo).toHaveValue("55");
+  await tempo.selectOption("100");
+  await page.waitForTimeout(1_500);
+  await expect.poll(() => heard(page)).toEqual(tones("vocals", "drums"));
+  expect(await pace(() => clock(page), page)).toBeGreaterThan(0.8);
+  await page.getByRole("button", { name: "Pause MIDI" }).click();
+  await expectSilence(page);
+});
+
+test("tocar con la partitura más despacio: sigue sonando hasta tenerla, y se puede parar", async ({ page }) => {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay: 500 } });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  const asked: number[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/renditions")) asked.push(request.postDataJSON().tempo_percent);
+  });
+  await reader.getByRole("button", { name: "▶ Play" }).click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
+  const slower = reader.getByRole("button", { name: "Slower" });
+  for (let index = 0; index < 10; index += 1) await slower.click();
+  // Mientras se prepara no se calla.
+  await page.waitForTimeout(700);
+  expect(await heard(page)).toEqual(tones(...STEMS));
+  await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(STEMS.length);
+  expect(new Set(asked)).toEqual(new Set([50]));
+  await page.waitForTimeout(3_500);
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  const bar = async () => Number(await reader.getByRole("slider", { name: "Bar" }).inputValue());
+  const speed = await pace(bar, page);
+  expect(speed).toBeGreaterThan(0.3);
+  expect(speed).toBeLessThan(0.7);
+
+  // Parar mientras se prepara otra velocidad: no arranca solo, y al tocar va a la nueva.
+  await reader.getByRole("combobox", { name: "Tempo" }).selectOption("75");
+  await page.waitForTimeout(700);
+  await reader.getByRole("button", { name: "❚❚ Pause" }).click();
+  await expectSilence(page, 3_000);
+  await reader.getByRole("button", { name: "▶ Play" }).click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
+  await page.keyboard.press("Escape");
+  await expectSilence(page);
+  // Al volver a abrirla sigue a esa velocidad.
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  await expect(reader.getByRole("combobox", { name: "Tempo" })).toHaveValue("75");
+});
+
+test("tocar con la partitura oyendo solo la partitura", async ({ page }) => {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay: 0 } });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  const score = reader.getByRole("button", { name: "♪ Score" });
+  const start = reader.getByRole("button", { name: "▶ Play" });
+  const halt = reader.getByRole("button", { name: "❚❚ Pause" });
+  const tempo = reader.getByRole("combobox", { name: "Tempo" });
+
+  // De un toque: calla la grabación y quedan solo las notas.
+  await score.click();
+  await expect(reader.getByRole("button", { name: "Vocals", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await tempo.selectOption("20");
+  await start.click();
+  await expect(halt).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => heard(page), { timeout: 15_000, intervals: [50] }).toEqual([SCORE_TONE]);
+  await halt.click();
+  await expectSilence(page);
+
+  // Con la voz encima, que no puede ir tan lenta.
+  await reader.getByRole("button", { name: "Vocals", exact: true }).click();
+  await expect(tempo).toHaveValue("40");
+  await expect(score).toHaveAttribute("aria-pressed", "true");
+  await start.click();
+  await expect
+    .poll(() => heard(page), { timeout: 15_000, intervals: [50] })
+    .toEqual([SCORE_TONE, TONES.vocals].sort((a, b) => a - b));
+  // Al quitar la partitura sigue la voz, y al salir no queda nada.
+  await score.click();
+  await page.waitForTimeout(400);
+  await expect.poll(() => heard(page)).toEqual(tones("vocals"));
+  await score.click();
+  await page.keyboard.press("Escape");
+  await expectSilence(page, 3_000);
 });

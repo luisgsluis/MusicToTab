@@ -68,12 +68,13 @@ class UploadResponse(BaseModel):
     expires_in: int
 
 
-class PitchedRequest(BaseModel):
+class RenditionRequest(BaseModel):
     # La versión para piano puede estar transportada y el reproductor sumar lo suyo.
-    semitones: int = Field(ge=-2 * MAX_SEMITONES, le=2 * MAX_SEMITONES)
+    semitones: int = Field(default=0, ge=-2 * MAX_SEMITONES, le=2 * MAX_SEMITONES)
+    tempo_percent: int = Field(default=100, ge=40, le=120)
 
 
-class PitchedResponse(BaseModel):
+class RenditionResponse(BaseModel):
     download_url: str
 
 

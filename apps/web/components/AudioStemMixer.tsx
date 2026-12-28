@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { useModalFocusTrap } from "../lib/modal-focus";
-import { SongAudio, takeStage } from "../lib/song-audio";
+import { SongAudio, takeStage, type AskRendition } from "../lib/song-audio";
 import { waveformBars, type Waveform } from "../lib/waveforms";
 
 export interface AudioMixerTrack {
@@ -33,7 +33,7 @@ interface Props {
   /** Enlace nuevo de una pista, si el que había ha caducado. */
   freshUrl?: (trackId: string) => Promise<string | null>;
   /** Enlace de una pista en otro tono. */
-  pitched?: (trackId: string, semitones: number) => Promise<string>;
+  askRendition?: AskRendition;
   mixExportUrl?: string;
   /** Otra cosa está sonando: calla sin perder la posición. */
   silenced?: boolean;
@@ -103,7 +103,7 @@ export default function AudioStemMixer({
   waveforms,
   duration: songDuration,
   freshUrl,
-  pitched,
+  askRendition,
   mixExportUrl,
   silenced = false,
   onMixChange,
@@ -302,7 +302,7 @@ export default function AudioStemMixer({
   useEffect(() => {
     const audio = new SongAudio(tracksRef.current, {
       freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
-      pitched,
+      askRendition,
       semitones: pitchRef.current,
       onInterrupted: pause,
       onError: (caught) => setError(caught.message),
@@ -314,7 +314,7 @@ export default function AudioStemMixer({
       audio.close();
       audioRef.current = null;
     };
-  }, [pause, pitched, signature]);
+  }, [pause, askRendition, signature]);
 
   /** Empieza por donde esté la posición. */
   async function start() {
@@ -327,7 +327,7 @@ export default function AudioStemMixer({
     animationRef.current = window.requestAnimationFrame(animate);
     setChangingKey(pitchRef.current !== 0);
     try {
-      void audio.setSemitones(pitchRef.current);
+      void audio.setRendition({ semitones: pitchRef.current });
       audio.setMix(mix);
       if (await audio.play({ from: positionRef.current })) setReadDuration(audio.duration);
     } catch (caught) {
@@ -381,7 +381,7 @@ export default function AudioStemMixer({
     setError(null);
     setChangingKey(wantedRef.current);
     try {
-      await audioRef.current?.setSemitones(semitones);
+      await audioRef.current?.setRendition({ semitones });
     } catch {
       setError("Could not apply the requested pitch shift.");
     }

@@ -2609,7 +2609,6 @@ button:disabled {
 }
 
 .studio-field select,
-.transport-select select,
 .midi-rack-track select {
   width: 100%;
   min-width: 0;
@@ -3514,26 +3513,16 @@ button:disabled {
   height: 48px;
 }
 
-.transport-select,
 .transport-tone {
   display: flex;
+  padding-left: 4px;
+  border-left: 1px solid #2a3546;
   align-items: center;
   gap: 5px;
   color: #67768a;
   font-size: 0.52rem;
   font-weight: 700;
   text-transform: uppercase;
-}
-
-.transport-select {
-  padding-left: 4px;
-  border-left: 1px solid #2a3546;
-}
-
-.transport-select select {
-  width: 53px;
-  height: 27px;
-  padding: 3px 5px;
 }
 
 .transport-tone input {
@@ -5493,19 +5482,10 @@ button:disabled {
     display: grid;
   }
 
-  .midi-transport-settings .transport-select,
   .midi-transport-settings .transport-tone {
     min-height: 44px;
-  }
-
-  .midi-transport-settings .transport-select {
     padding-left: 0;
     border-left: 0;
-  }
-
-  .midi-transport-settings .transport-select select {
-    width: 64px;
-    min-height: 44px;
   }
 
   .midi-transport-settings .transport-tone input {
@@ -7131,6 +7111,57 @@ button:disabled {
 
 .play-along-tracks .play-along-separate {
   opacity: 1;
+}
+
+/* Más despacio, para aprender: siempre a mano. */
+.tempo-control {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+}
+
+.tempo-control button,
+.tempo-control select {
+  min-height: 44px;
+  border: 1px solid #33435a;
+  border-radius: 0;
+  color: #cfe0f3;
+  background: transparent;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-control button {
+  min-width: 44px;
+  padding: 0;
+  cursor: pointer;
+  font-size: 1.15rem;
+}
+
+.tempo-control button:first-child { border-radius: 7px 0 0 7px; }
+.tempo-control button:last-child { border-radius: 0 7px 7px 0; }
+
+.tempo-control select {
+  width: 124px;
+  margin: 0 -1px;
+  padding: 0 4px;
+  text-align: center;
+  text-align-last: center;
+}
+
+.tempo-control option {
+  color: #16202c;
+  background: #fff;
+}
+
+.tempo-control.is-changed select {
+  border-color: var(--accent);
+  color: #fff;
+  background: #14332f;
+}
+
+@media (max-width: 500px) {
+  .midi-backing > span { display: none; }
 }
 
 /* Con qué se toca, en las vistas de teclado, batería, tablatura… */

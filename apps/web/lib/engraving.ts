@@ -178,6 +178,18 @@ const SIDE = 8;
 const BRACE = 16;
 const GAP = 6;
 
+/**
+ * Con algunas tablaturas, OpenSheetMusicDisplay deja un grupo sin cerrar y mete dentro las líneas
+ * siguientes: parecerían una sola, altísima. Se deshacen los grupos que contengan otro pentagrama.
+ */
+function separateStaves(root: Element) {
+  for (;;) {
+    const parent = root.querySelector(".staffline .staffline")?.parentElement;
+    if (!parent) return;
+    parent.replaceWith(...parent.childNodes);
+  }
+}
+
 /** Reparte cada página en sus líneas, tal como están en el PDF. */
 export function splitIntoLines({ sheet, pages }: Engraving): ScoreLine[] {
   const lines: ScoreLine[] = [];
@@ -218,6 +230,7 @@ export function splitIntoLines({ sheet, pages }: Engraving): ScoreLine[] {
       index + 1 < own.length ? (item.bottom + own[index + 1].top) / 2 : Infinity,
     );
     const root = page.children.length === 1 ? page.children[0] : page;
+    separateStaves(root);
     const groups = own.map(() => ({
       nodes: [] as Element[],
       top: Infinity,

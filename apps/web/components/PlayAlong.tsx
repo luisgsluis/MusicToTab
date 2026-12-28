@@ -5,7 +5,9 @@ import { apiFetch } from "../lib/api";
 import { engraveScore, splitIntoLines, type ScoreLine } from "../lib/engraving";
 import { useModalFocusTrap } from "../lib/modal-focus";
 import type { Waveform } from "../lib/waveforms";
-import { SongAudio, takeStage } from "../lib/song-audio";
+import { ScoreSynth } from "../lib/score-synth";
+import { SongAudio, takeStage, wakeAudio, type AskRendition } from "../lib/song-audio";
+import { NOTES_TEMPO_MIN, RECORDING_TEMPO_MIN, TEMPO_SETTLE_MS } from "../lib/tempo";
 import {
   barAt,
   barEnd,
@@ -19,6 +21,7 @@ import {
   type PlayAlongTrack,
   type Timeline,
 } from "../lib/play-along";
+import TempoControl from "./TempoControl";
 
 export interface PlayAlongScore {
   versionId: string;
@@ -28,6 +31,8 @@ export interface PlayAlongScore {
 
 interface Props {
   score: PlayAlongScore;
+  /** Con qué suena la partitura si se pide oírla. */
+  instrument?: string;
   tracks: PlayAlongTrack[];
   duration?: number;
   /** Lo que suena, con su volumen: empieza con lo elegido en el mezclador. */
@@ -38,12 +43,16 @@ interface Props {
   onSeparate?: () => void;
   /** Enlace nuevo de una pista, si el que había ha caducado. */
   freshUrl?: (trackId: string) => Promise<string | null>;
-  pitched?: (trackId: string, semitones: number) => Promise<string>;
+  askRendition?: AskRendition;
+  /** Velocidad con la que se abre, en %. */
+  initialTempo?: number;
+  onTempoChange?: (tempo: number) => void;
   onClose: () => void;
 }
 
 export default function PlayAlong({
   score,
+  instrument = "piano",
   tracks,
   duration,
   mix,
@@ -51,7 +60,9 @@ export default function PlayAlong({
   waveforms,
   onSeparate,
   freshUrl,
-  pitched,
+  askRendition,
+  initialTempo = 100,
+  onTempoChange,
   onClose,
 }: Props) {
   const [lines, setLines] = useState<ScoreLine[]>([]);
@@ -75,6 +86,18 @@ export default function PlayAlong({
   const barRef = useRef(0);
   const lineRef = useRef(-1);
   const attemptRef = useRef(0);
+  const [tempo, setTempo] = useState(() =>
+    Math.max(mix.size > 0 ? RECORDING_TEMPO_MIN : NOTES_TEMPO_MIN, initialTempo),
+  );
+  const tempoRef = useRef(tempo);
+  const tempoTimerRef = useRef(0);
+  const synthRef = useRef<ScoreSynth | null>(null);
+  /** Suenan las notas de la partitura. */
+  const [notesOn, setNotesOn] = useState(false);
+  const notesOnRef = useRef(false);
+  const mixBeforeNotesRef = useRef<Map<string, number> | null>(null);
+  /** El servidor está haciendo la grabación a esta velocidad o en este tono. */
+  const [preparing, setPreparing] = useState(false);
 
   // Todas las pistas de la sesión: cambiar la mezcla no puede volver a cargar la partitura.
   const signature = tracks.map((track) => track.id).join("|");
@@ -112,7 +135,9 @@ export default function PlayAlong({
       duration,
       semitones: timeline.semitones + (score.semitones ?? 0),
       freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
-      pitched,
+      tempo: tempoRef.current,
+      askRendition,
+      onPreparing: setPreparing,
       onInterrupted: () => haltRef.current(),
       onError: (caught) => setError(caught.message),
     });
@@ -120,14 +145,26 @@ export default function PlayAlong({
     return () => {
       // También si cambian las pistas a mitad (p. ej. al acabar de separarlas).
       attemptRef.current += 1;
+      window.clearTimeout(tempoTimerRef.current);
       window.cancelAnimationFrame(frameRef.current);
       leadRef.current = null;
       setCount(null);
       setState("stopped");
+      setPreparing(false);
+      synthRef.current?.stop();
       audio.close();
       audioRef.current = null;
     };
-  }, [duration, pitched, score.semitones, signature, timeline]);
+  }, [askRendition, duration, score.semitones, signature, timeline]);
+
+  useEffect(() => {
+    const synth = new ScoreSynth(score.versionId, instrument, score.semitones ?? 0);
+    synthRef.current = synth;
+    return () => {
+      synth.close();
+      synthRef.current = null;
+    };
+  }, [instrument, score.semitones, score.versionId]);
 
   useEffect(() => {
     audioRef.current?.setMix(mix);
@@ -226,14 +263,15 @@ export default function PlayAlong({
   useEffect(() => setHeardFrom(barRef.current), [mix]);
 
   const entry = useMemo(
-    () => lateEntry(timeline, waveforms, tracks, mix, heardFrom),
-    [heardFrom, mix, timeline, tracks, waveforms],
+    () => (notesOn ? null : lateEntry(timeline, waveforms, tracks, mix, heardFrom)),
+    [heardFrom, mix, notesOn, timeline, tracks, waveforms],
   );
 
   const halt = useCallback(() => {
     attemptRef.current += 1;
     window.cancelAnimationFrame(frameRef.current);
     audioRef.current?.stop();
+    synthRef.current?.stop();
     leadRef.current = null;
     setCount(null);
     setState("stopped");
@@ -293,6 +331,12 @@ export default function PlayAlong({
     const lead = countIn(timeline, start);
     try {
       audio.setMix(mix);
+      void audio.setRendition({ tempo: tempoRef.current });
+      if (notesOnRef.current) {
+        // La salida se abre dentro del toque; bajar los sonidos puede tardar.
+        await synthRef.current?.load(await wakeAudio());
+        if (attempt !== attemptRef.current) return;
+      }
       const started = await audio.play({
         from: lead.end,
         lead,
@@ -303,6 +347,7 @@ export default function PlayAlong({
       });
       if (attempt !== attemptRef.current || !started) return;
       leadRef.current = lead;
+      startNotes(lead.end);
       setState("playing");
       frameRef.current = window.requestAnimationFrame(() => drawRef.current());
     } catch (caught) {
@@ -311,6 +356,90 @@ export default function PlayAlong({
       setError(caught instanceof Error ? caught.message : "Could not play the tracks");
     }
   }
+
+  /** Pone las notas con lo que ya está sonando. */
+  function startNotes(from: number) {
+    const audio = audioRef.current;
+    if (!notesOnRef.current || !audio?.playing) return;
+    synthRef.current?.play(from, audio.rendition.tempo / 100, () => audio.clock);
+  }
+
+  /** Oír la partitura es oírla sola: después se le puede añadir lo que se quiera de la grabación. */
+  async function toggleNotes() {
+    const on = !notesOnRef.current;
+    notesOnRef.current = on;
+    setNotesOn(on);
+    if (!on) {
+      synthRef.current?.stop();
+      if (mix.size === 0 && mixBeforeNotesRef.current) changeMix(mixBeforeNotesRef.current);
+      return;
+    }
+    mixBeforeNotesRef.current = mix;
+    changeMix(new Map());
+    if (state !== "playing") {
+      if (state === "loading") void playFrom(barRef.current);
+      return;
+    }
+    const attempt = attemptRef.current;
+    try {
+      await synthRef.current?.load(await wakeAudio());
+      const audio = audioRef.current;
+      if (attempt !== attemptRef.current || !audio) return;
+      startNotes(Math.max(leadRef.current?.end ?? 0, audio.clock));
+    } catch (caught) {
+      if (attempt !== attemptRef.current) return;
+      halt();
+      setError(caught instanceof Error ? caught.message : "Could not play the score");
+    }
+  }
+
+  function changeMix(next: Map<string, number>) {
+    // Una grabación no se puede poner tan despacio como las notas.
+    if (next.size > 0 && tempoRef.current < RECORDING_TEMPO_MIN) changeTempo(RECORDING_TEMPO_MIN);
+    onMixChange(next);
+  }
+
+  function changeTempo(next: number) {
+    tempoRef.current = next;
+    setTempo(next);
+    onTempoChange?.(next);
+    window.clearTimeout(tempoTimerRef.current);
+    tempoTimerRef.current = window.setTimeout(() => void applyTempoRef.current(), TEMPO_SETTLE_MS);
+  }
+
+  /** Sigue sonando como estaba hasta tener la grabación a la velocidad nueva. */
+  async function applyTempo() {
+    const audio = audioRef.current;
+    const wanted = tempoRef.current;
+    if (!audio) return;
+    if (state === "loading") {
+      if (audio.rendition.tempo !== wanted) void playFrom(barRef.current);
+      return;
+    }
+    try {
+      if (state === "stopped") {
+        await audio.setRendition({ tempo: wanted });
+        audio.prepare();
+        return;
+      }
+      if (!(await audio.ready({ tempo: wanted }))) return;
+      const lead = leadRef.current;
+      if (!lead || !audio.playing) return;
+      // A mitad del compás de entrada se vuelve a contar entero.
+      if (audio.position < lead.end) void playFrom(barRef.current);
+      else {
+        synthRef.current?.stop();
+        await audio.setRendition({ tempo: wanted });
+        if (audioRef.current === audio) startNotes(audio.clock);
+      }
+    } catch (caught) {
+      if (audioRef.current !== audio || tempoRef.current !== wanted) return;
+      halt();
+      setError(caught instanceof Error ? caught.message : "Could not change the tempo");
+    }
+  }
+  const applyTempoRef = useRef(applyTempo);
+  applyTempoRef.current = applyTempo;
 
   function pick(next: number) {
     if (!timeline) return;
@@ -341,13 +470,21 @@ export default function PlayAlong({
         <button type="button" className="play-along-close" onClick={onClose} aria-label="Close the score">×</button>
         <strong title={score.label}>{score.label}</strong>
         <div className="play-along-tracks" role="group" aria-label="What you hear">
+          <button
+            type="button"
+            aria-pressed={notesOn}
+            className={notesOn ? "is-on" : ""}
+            onClick={() => void toggleNotes()}
+          >
+            ♪ Score
+          </button>
           {tracks.map((track) => (
             <button
               key={track.id}
               type="button"
               aria-pressed={mix.has(track.id)}
               className={mix.has(track.id) ? "is-on" : ""}
-              onClick={() => onMixChange(toggleTrack(mix, tracks, track))}
+              onClick={() => changeMix(toggleTrack(mix, tracks, track))}
             >
               <i style={{ background: track.color }} />
               {trackName(track)}
@@ -376,12 +513,12 @@ export default function PlayAlong({
           <b ref={leadHeadRef} />
         </div>
       </div>
-      {state === "loading" && timeline && timeline.semitones + (score.semitones ?? 0) !== 0 && (
+      {preparing && (
         <p className="play-along-entry is-preparing" role="status">
-          Changing the recording to the key of this score. It only takes a while the first time.
+          Preparing the recording {tempo === 100 ? "in this key" : "at this tempo"}. It only takes a while the first time.
         </p>
       )}
-      {entry && state !== "loading" && bar < entry.bar && !stripActive && (
+      {entry && !preparing && state !== "loading" && bar < entry.bar && !stripActive && (
         <p className="play-along-entry" role="status">
           <span>{entry.text}</span>
           <button type="button" onClick={() => pick(entry.bar)}>Go to bar {entry.bar + 1}</button>
@@ -424,6 +561,7 @@ export default function PlayAlong({
         >
           {state === "stopped" ? "▶ Play" : state === "loading" ? `Loading${progress}…` : "❚❚ Pause"}
         </button>
+        <TempoControl tempo={tempo} min={mix.size > 0 ? RECORDING_TEMPO_MIN : NOTES_TEMPO_MIN} timeline={timeline} onChange={changeTempo} />
         <button type="button" disabled={!ready} onClick={() => pick(0)}>⏮ Start</button>
         <button type="button" disabled={!ready || bar === 0} aria-label="Previous bar" onClick={() => pick(bar - 1)}>‹</button>
         <label>

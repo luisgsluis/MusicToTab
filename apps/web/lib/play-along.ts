@@ -134,3 +134,15 @@ export function lateEntry(
     text: `${only ? trackName(only) : "Mix"} starts at ${time}`,
   };
 }
+
+/** Pulsos por minuto a una velocidad: negras, o negras con puntillo en los compases compuestos. */
+export function tempoMark(timeline: Timeline, tempo: number): string | null {
+  const { bars, numerator, denominator } = timeline;
+  if (bars.length === 0) return null;
+  const quarters = bars.reduce((sum, bar) => sum + barLength(bar), 0);
+  const seconds = barEnd(bars[bars.length - 1]) - barStart(bars[0]);
+  if (seconds <= 0) return null;
+  const dotted = denominator === 8 && numerator % 3 === 0 && numerator > 3;
+  const beats = quarters / (dotted ? 1.5 : 1);
+  return `♩${dotted ? "." : ""} ${Math.round(((beats * 60) / seconds) * (tempo / 100))}`;
+}

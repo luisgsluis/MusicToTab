@@ -27,19 +27,40 @@ export interface PlayOptions {
   onProgress?: (ready: number, total: number) => void;
 }
 
+/** Cómo suena la canción: 0 semitonos y 100 % es la grabación tal cual. */
+export interface Rendition {
+  semitones: number;
+  /** Velocidad en % de la original, sin cambiar el tono. */
+  tempo: number;
+}
+
+/** Pide al servidor una pista ya hecha. Si al llegarle el turno ya no se quiere, no la pide. */
+export type AskRendition = (
+  id: string,
+  rendition: Rendition,
+  stillWanted: () => boolean,
+) => Promise<string>;
+
+const sameRendition = (one: Rendition, other: Rendition) =>
+  one.semitones === other.semitones && one.tempo === other.tempo;
+const isPlain = (rendition: Rendition) => rendition.semitones === 0 && rendition.tempo === 100;
+
 interface Options {
   duration?: number;
   semitones?: number;
+  tempo?: number;
   /** Los enlaces del audio caducan: con la página abierta mucho rato hay que pedir otro. */
   freshUrl?: (id: string) => Promise<string | null>;
   /** El sistema ha cortado el audio (una llamada, otra aplicación, la pantalla bloqueada). */
   onInterrupted?: () => void;
   onError?: (error: Error) => void;
   /**
-   * Enlace de una pista ya en otro tono. La prepara el servidor: transportar en directo suena peor
-   * y es más de lo que puede una tableta.
+   * Enlace de una pista ya en otro tono o a otra velocidad. La prepara el servidor: hacerlo en
+   * directo suena peor y es más de lo que puede una tableta.
    */
-  pitched?: (id: string, semitones: number) => Promise<string>;
+  askRendition?: AskRendition;
+  /** El servidor está preparando algo de lo elegido. */
+  onPreparing?: (busy: boolean) => void;
 }
 
 const CHUNK_SECONDS = 5;
@@ -212,8 +233,10 @@ class TrackReader {
   constructor(
     private track: SongTrack,
     private options: Options,
-    /** Tono en el que se pide ya hecha; 0 es la pista tal cual. */
-    private semitones = 0,
+    /** Sus segundos son los del fichero: a otra velocidad no son los de la canción. */
+    readonly rendition: Rendition,
+    /** Enlace de la pista ya hecha; sin él se usa la grabación tal cual. */
+    private prepare: (() => Promise<string>) | null,
   ) {
     this.url = track.url;
   }
@@ -229,9 +252,8 @@ class TrackReader {
   }
 
   private async fetch(range?: [number, number]): Promise<Response> {
-    if (this.semitones !== 0 && !this.prepared) {
-      if (!this.options.pitched) throw new Error("This recording cannot be played in another key.");
-      this.url = await this.options.pitched(this.track.id, this.semitones);
+    if (this.prepare && !this.prepared) {
+      this.url = await this.prepare();
       this.prepared = true;
     }
     let failure: unknown = null;
@@ -246,8 +268,8 @@ class TrackReader {
         if (response.ok) return response;
         failure = new Error(`Could not load ${this.track.label}`);
         const url =
-          this.semitones !== 0
-            ? await this.options.pitched!(this.track.id, this.semitones)
+          this.prepare
+            ? await this.prepare()
             : await this.options.freshUrl?.(this.track.id);
         if (url) this.url = url;
       } catch (caught) {
@@ -306,7 +328,7 @@ class TrackReader {
   }
 
   private key(index: number) {
-    return `${this.track.id}:${this.semitones}:${index}`;
+    return `${this.track.id}:${this.rendition.semitones}:${this.rendition.tempo}:${index}`;
   }
 
   private frames(index: number, wav: WavFormat): [number, number] {
@@ -441,10 +463,12 @@ class Voice {
   }
 }
 
+/** Los tiempos de aquí van en segundos del fichero: los de la canción, divididos por `speed`. */
 interface Session {
-  /** Segundo cero de la canción en el reloj del audio. */
+  /** Segundo cero en el reloj del audio. */
   origin: number;
   from: number;
+  speed: number;
   voices: Map<string, Voice>;
   clicks: OscillatorNode[];
   timer: number;
@@ -454,8 +478,9 @@ interface Session {
 export class SongAudio {
   private readers = new Map<string, TrackReader>();
   private mix = new Map<string, number>();
-  private semitones: number;
-  private wantedSemitones: number;
+  private current: Rendition;
+  private wanted: Rendition;
+  private preparing = 0;
   private output: Output | null = null;
   private session: Session | null = null;
   private closed = false;
@@ -464,8 +489,8 @@ export class SongAudio {
     private tracks: SongTrack[],
     private options: Options = {},
   ) {
-    this.semitones = options.semitones ?? 0;
-    this.wantedSemitones = this.semitones;
+    this.current = { semitones: options.semitones ?? 0, tempo: options.tempo ?? 100 };
+    this.wanted = this.current;
   }
 
   get playing() {
@@ -478,37 +503,70 @@ export class SongAudio {
 
   /** Lo que dura la pista más larga de las ya abiertas. */
   get duration() {
-    return Math.max(0, ...[...this.readers.values()].map((reader) => reader.duration));
+    return Math.max(
+      0,
+      ...[...this.readers.values()].map((reader) => (reader.duration * reader.rendition.tempo) / 100),
+    );
   }
 
   /** Segundo de la canción que se está mandando a la salida, para poner otra cosa a la vez. */
   get clock(): number {
     const session = this.session;
-    return session?.started ? this.output!.context.currentTime - session.origin : 0;
+    return session?.started
+      ? (this.output!.context.currentTime - session.origin) * session.speed
+      : 0;
   }
 
   /** Segundo de la canción que se está oyendo ahora mismo. */
   get position(): number {
     const session = this.session;
     const context = this.output?.context;
-    if (!session?.started || !context) return 0;
-    return context.currentTime - session.origin - (context.outputLatency || context.baseLatency || 0);
+    if (!session) return 0;
+    // Al cambiar de velocidad se queda donde estaba hasta que vuelve a sonar.
+    if (!session.started || !context) return session.from * session.speed;
+    const latency = context.outputLatency || context.baseLatency || 0;
+    return (context.currentTime - session.origin - latency) * session.speed;
   }
 
-  private reader(id: string, semitones = this.semitones): TrackReader {
-    const key = `${id}:${semitones}`;
+  private reader(id: string, rendition = this.current): TrackReader {
+    const key = `${id}:${rendition.semitones}:${rendition.tempo}`;
     let reader = this.readers.get(key);
     if (!reader) {
       const track = this.tracks.find((item) => item.id === id)!;
-      reader = new TrackReader(track, this.options, semitones);
+      const prepare = isPlain(rendition) ? null : () => this.askRendition(id, rendition);
+      reader = new TrackReader(track, this.options, rendition, prepare);
       this.readers.set(key, reader);
     }
     return reader;
   }
 
-  /** Va pidiendo lo elegido en su tono: la primera vez el servidor tarda unos segundos por pista. */
+  private async askRendition(id: string, rendition: Rendition): Promise<string> {
+    const ask = this.options.askRendition;
+    if (!ask) throw new Error("This recording only plays as it is.");
+    this.notePreparing(1);
+    try {
+      return await ask(
+        id,
+        rendition,
+        () =>
+          !this.closed &&
+          this.mix.has(id) &&
+          (sameRendition(rendition, this.wanted) || sameRendition(rendition, this.current)),
+      );
+    } finally {
+      this.notePreparing(-1);
+    }
+  }
+
+  private notePreparing(change: number) {
+    const before = this.preparing > 0;
+    this.preparing += change;
+    if (this.preparing > 0 !== before && !this.closed) this.options.onPreparing?.(!before);
+  }
+
+  /** Va pidiendo lo elegido: la primera vez el servidor tarda unos segundos por pista. */
   prepare() {
-    if (this.semitones === 0) return;
+    if (isPlain(this.current)) return;
     for (const id of this.mix.keys()) this.reader(id).open().catch(() => undefined);
   }
 
@@ -539,22 +597,51 @@ export class SongAudio {
     }
   }
 
-  /** Con la canción sonando, sigue en el tono que tenía hasta que el nuevo está preparado. */
-  async setSemitones(semitones: number) {
-    this.wantedSemitones = semitones;
-    if (semitones === this.semitones) return;
-    if (!this.session) {
-      this.semitones = semitones;
-      return;
+  /**
+   * Deja preparado otro tono o velocidad mientras sigue sonando lo de antes. Devuelve false si
+   * entretanto se ha elegido otra cosa o ya suena así.
+   */
+  async ready(change: Partial<Rendition>): Promise<boolean> {
+    const wanted = { ...this.wanted, ...change };
+    this.wanted = wanted;
+    const pending = () =>
+      !this.closed && sameRendition(this.wanted, wanted) && !sameRendition(this.current, wanted);
+    const opened = new Set<string>();
+    while (pending()) {
+      // La mezcla puede cambiar mientras tanto.
+      const missing = [...this.mix.keys()].filter((id) => !opened.has(id));
+      if (missing.length === 0) return true;
+      await Promise.all(
+        missing.map((id) =>
+          this.reader(id, wanted)
+            .open()
+            .catch((caught) => {
+              if (pending() && this.mix.has(id)) throw caught;
+            })
+            .then(() => opened.add(id)),
+        ),
+      );
     }
-    if (this.session.started) {
-      await Promise.all([...this.mix.keys()].map((id) => this.reader(id, semitones).open()));
-      // Pudo elegirse otro, o parar y volver a empezar ya con este.
-      if (this.closed || this.wantedSemitones !== semitones || this.semitones === semitones) return;
+    return false;
+  }
+
+  /** Con la canción sonando, sigue como estaba hasta que lo nuevo está preparado. */
+  async setRendition(change: Partial<Rendition>) {
+    if (this.session?.started) {
+      if (!(await this.ready(change))) return;
+    } else {
+      this.wanted = { ...this.wanted, ...change };
+      if (sameRendition(this.wanted, this.current)) return;
     }
-    this.semitones = semitones;
     const session = this.session;
-    if (session) await this.play({ from: session.started ? Math.max(0, this.position) : session.from });
+    const from = Math.max(0, this.position);
+    this.current = this.wanted;
+    if (session) await this.play({ from });
+  }
+
+  /** Lo que se oye, o se oirá al empezar. */
+  get rendition(): Rendition {
+    return this.current;
   }
 
   private prepareOutput(context: AudioContext): Output {
@@ -598,11 +685,13 @@ export class SongAudio {
    */
   async play({ from, lead, onProgress }: PlayOptions): Promise<boolean> {
     this.stop();
-    this.semitones = this.wantedSemitones;
+    this.current = this.wanted;
+    const speed = this.current.tempo / 100;
     const waking = wakeAudio();
     const session: Session = {
       origin: 0,
-      from,
+      from: from / speed,
+      speed,
       voices: new Map(),
       clicks: [],
       timer: 0,
@@ -623,9 +712,15 @@ export class SongAudio {
         await Promise.all(
           missing.map(async (id) => {
             const reader = this.reader(id);
-            await reader.open();
-            const index = reader.chunkAt(from);
-            if (reader.has(index)) await reader.read(index);
+            try {
+              await reader.open();
+              const index = reader.chunkAt(session.from);
+              if (reader.has(index)) await reader.read(index);
+            } catch (caught) {
+              // Si ya se ha quitado, da igual que no se haya podido.
+              if (this.mix.has(id)) throw caught;
+              return;
+            }
             ready.add(id);
             if (current()) onProgress?.(ready.size, this.mix.size);
           }),
@@ -633,8 +728,8 @@ export class SongAudio {
         if (!current()) return false;
       }
       const { level } = this.prepareOutput(context);
-      session.origin = context.currentTime + 0.15 - (lead?.start ?? from);
-      const startsAt = session.origin + from;
+      session.origin = context.currentTime + 0.15 - (lead?.start ?? from) / speed;
+      const startsAt = session.origin + session.from;
       level.gain.cancelScheduledValues(0);
       level.gain.setValueAtTime(0, context.currentTime);
       level.gain.setValueAtTime(0, startsAt - FADE);
@@ -653,7 +748,7 @@ export class SongAudio {
   }
 
   private click(session: Session, context: AudioContext, click: Click) {
-    const at = session.origin + click.time;
+    const at = session.origin + click.time / session.speed;
     const tone = context.createOscillator();
     const envelope = context.createGain();
     tone.frequency.value = click.accent ? 1568 : 1046;
@@ -677,7 +772,7 @@ export class SongAudio {
     const context = this.output!.context;
     const { reader } = voice;
     const alive = () => this.session === session && !voice.released;
-    /** Segundo de la canción que habría que mandar ya al altavoz. */
+    /** Segundo del fichero que habría que mandar ya al altavoz. */
     const due = () => context.currentTime + 0.03 - session.origin;
     try {
       await reader.open();

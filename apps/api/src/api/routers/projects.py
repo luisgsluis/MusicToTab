@@ -33,24 +33,24 @@ from api.deps import CurrentUser, SessionDep, SettingsDep
 from api.queue import get_arq_pool, purge_queued_stage_messages
 from api.schemas import (
     AssetResponse,
-    PitchedRequest,
-    PitchedResponse,
     ProductEventRequest,
     ProjectCreate,
     ProjectResponse,
     ProjectUpdate,
+    RenditionRequest,
+    RenditionResponse,
     UploadRequest,
     UploadResponse,
     WaveformResponse,
 )
 from api.storage import get_storage, sniff_audio_mime
 from api.track_audio import (
-    KEPT_PITCHES,
+    KEPT_RENDITIONS,
     derived_keys,
-    kept_pitches,
-    pitched_key,
+    kept_renditions,
     preparing,
-    shift_file,
+    render_file,
+    rendition_key,
     waveform_key,
 )
 
@@ -691,45 +691,48 @@ async def _song_track(session: SessionDep, project: Project, asset_id: uuid.UUID
     return asset
 
 
-@router.post("/projects/{project_id}/assets/{asset_id}/pitched", response_model=PitchedResponse)
-async def prepare_pitched(
+@router.post(
+    "/projects/{project_id}/assets/{asset_id}/renditions", response_model=RenditionResponse
+)
+async def prepare_rendition(
     asset_id: uuid.UUID,
-    body: PitchedRequest,
+    body: RenditionRequest,
     project: OwnedProject,
     session: SessionDep,
     storage: StorageDep,
 ):
-    """La pista en otro tono, para tocar encima. La batería no tiene tono: va como está."""
+    """La pista en otro tono o más despacio, para tocar encima. La batería no se transporta."""
     asset = await _song_track(session, project, asset_id)
-    if body.semitones == 0 or asset.stem_name == "drums":
-        return PitchedResponse(download_url=await storage.presign_get(asset.uri))
-    key = pitched_key(asset, body.semitones)
+    wanted = (0 if asset.stem_name == "drums" else body.semitones, body.tempo_percent)
+    if wanted == (0, 100):
+        return RenditionResponse(download_url=await storage.presign_get(asset.uri))
+    key = rendition_key(asset, *wanted)
     async with preparing(key):
         if await storage.head(key) is None:
-            with tempfile.TemporaryDirectory(prefix="mtt-pitch-") as tmp:
-                source, target = Path(tmp) / "audio", Path(tmp) / "pitched.wav"
+            with tempfile.TemporaryDirectory(prefix="mtt-rendition-") as tmp:
+                source, target = Path(tmp) / "audio", Path(tmp) / "rendition.wav"
                 await storage.download_file(asset.uri, source)
                 try:
-                    await shift_file(source, target, body.semitones)
-                except RuntimeError as exc:
-                    log.error("asset.pitch_failed", asset_id=str(asset_id), error=str(exc))
+                    seconds = (await asyncio.to_thread(sf.info, str(source))).duration
+                    await render_file(source, target, *wanted, seconds)
+                except (RuntimeError, sf.LibsndfileError) as exc:
+                    log.error("asset.rendition_failed", asset_id=str(asset_id), error=str(exc))
                     raise HTTPException(
                         status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        "Could not change the key of the audio track",
+                        "Could not change the key or the tempo of the audio track",
                     ) from exc
                 await storage.upload_file(target, key, "audio/wav")
-        # Se guardan los últimos tonos usados; los demás se vuelven a hacer si hacen falta.
+        # Se guardan las últimas usadas; las demás se vuelven a hacer si hacen falta.
         await session.refresh(asset, with_for_update=True)
-        used = [value for value in kept_pitches(asset) if value != body.semitones]
-        dropped = used[KEPT_PITCHES - 1 :]
+        used = [wanted, *(value for value in kept_renditions(asset) if value != wanted)]
         asset.meta = {
             **(asset.meta or {}),
-            "pitched": [body.semitones, *used[: KEPT_PITCHES - 1]],
+            "renditions": [list(value) for value in used[:KEPT_RENDITIONS]],
         }
         await session.commit()
-        for semitones in dropped:
-            await storage.delete_object(pitched_key(asset, semitones))
-    return PitchedResponse(download_url=await storage.presign_get(key))
+        for value in used[KEPT_RENDITIONS:]:
+            await storage.delete_object(rendition_key(asset, *value))
+    return RenditionResponse(download_url=await storage.presign_get(key))
 
 
 @router.get("/projects/{project_id}/assets/{asset_id}/waveform", response_model=WaveformResponse)

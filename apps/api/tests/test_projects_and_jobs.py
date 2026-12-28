@@ -213,7 +213,9 @@ async def test_waveform_says_when_a_track_sounds(client: AsyncClient, auth_heade
     assert (await client.get(missing, headers=auth_headers)).status_code == 404
 
 
-async def test_tracks_are_prepared_in_another_key(client: AsyncClient, auth_headers, storage):
+async def test_tracks_are_prepared_in_another_key_and_tempo(
+    client: AsyncClient, auth_headers, storage
+):
     pid = await _create_project(client, auth_headers)
     original_id = await _upload_ready_asset(client, auth_headers, pid, storage)
     sm = create_sessionmaker(client._transport.app.state.engine)  # type: ignore[attr-defined]
@@ -234,10 +236,10 @@ async def test_tracks_are_prepared_in_another_key(client: AsyncClient, auth_head
             await storage.put_bytes(stem.uri, _wav_bytes(3.0, 44_100), "audio/wav")
         await session.commit()
 
-    async def ask(name: str, semitones: int) -> str:
+    async def ask(name: str, semitones: int, tempo: int = 100) -> str:
         answer = await client.post(
-            f"/v1/projects/{pid}/assets/{ids[name]}/pitched",
-            json={"semitones": semitones},
+            f"/v1/projects/{pid}/assets/{ids[name]}/renditions",
+            json={"semitones": semitones, "tempo_percent": tempo},
             headers=auth_headers,
         )
         assert answer.status_code == 200, answer.text
@@ -256,16 +258,26 @@ async def test_tracks_are_prepared_in_another_key(client: AsyncClient, auth_head
     assert await ask("drums", -2) == f"projects/{pid}/assets/drums.wav"
     assert await ask("piano", 0) == f"projects/{pid}/assets/piano.wav"
 
-    # Se guardan los dos últimos tonos.
+    # Más despacio dura más y suena en el mismo tono; la batería también se frena.
+    half = await ask("piano", 0, 50)
+    slow, rate = sf.read(io.BytesIO(await storage.get_bytes(half)))
+    assert len(slow) == 6 * 44_100
+    spectrum = np.abs(np.fft.rfft(slow if slow.ndim == 1 else slow[:, 0]))
+    assert np.argmax(spectrum) * rate / len(slow) == pytest.approx(110, abs=1)
+    assert await ask("drums", -2, 50) == await ask("drums", 0, 50)
+
+    # Se guardan las tres últimas.
+    await ask("piano", -2)
     third = await ask("piano", 1)
     await ask("piano", -2)
     fourth = await ask("piano", 3)
-    assert await storage.head(third) is None
-    assert await storage.head(first) is not None and await storage.head(fourth) is not None
+    assert await storage.head(half) is None
+    for kept in (first, third, fourth):
+        assert await storage.head(kept) is not None
 
     url = f"/v1/projects/{pid}/assets/{ids['piano']}"
     assert (await client.delete(url, headers=auth_headers)).status_code == 204
-    assert await storage.delete_prefix(f"projects/{pid}/pitched/") == 0
+    assert await storage.delete_prefix(f"projects/{pid}/renditions/{ids['piano']}/") == 0
 
 
 async def test_guitar_stem_can_be_split_into_lead_and_rhythm_job(

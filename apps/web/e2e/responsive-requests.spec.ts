@@ -151,3 +151,21 @@ test("avisa si lo elegido no se oye hasta pasados dos compases", async ({ page }
   await reader.getByRole("button", { name: "❚❚ Pause" }).click();
   await expect(notice).toHaveCount(0);
 });
+
+test("una tablatura con un tresillo sin cerrar se ve a su tamaño, línea a línea", async ({ page }) => {
+  await installMusicToTabMocks(page, { initialJobs: [], tablature: true });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  const heights = await reader
+    .locator(".play-along-line svg")
+    .evaluateAll((lines) => lines.map((line) => (line as SVGSVGElement).viewBox.baseVal.height));
+  expect(heights).toHaveLength(6);
+  expect(Math.max(...heights)).toBeLessThan(Math.min(...heights) * 1.8);
+  // Ninguna línea se ha quedado sin sus notas.
+  const notes = await reader
+    .locator(".play-along-line svg")
+    .evaluateAll((lines) => lines.map((line) => line.querySelectorAll(".vf-stavenote, .vf-tabnote").length));
+  expect(Math.min(...notes)).toBeGreaterThan(0);
+});
