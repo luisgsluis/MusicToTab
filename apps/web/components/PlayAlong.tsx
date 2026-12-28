@@ -4,13 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { engraveScore, splitIntoLines, type ScoreLine } from "../lib/engraving";
 import { useModalFocusTrap } from "../lib/modal-focus";
+import { SongAudio, takeStage } from "../lib/song-audio";
 import {
   barAt,
   barEnd,
   barStart,
   countIn,
   playheadX,
-  PlayAlongAudio,
   type CountIn,
   type PlayAlongTrack,
   type Timeline,
@@ -25,7 +25,7 @@ export interface PlayAlongScore {
 interface Props {
   score: PlayAlongScore;
   tracks: PlayAlongTrack[];
-  duration: number;
+  duration?: number;
   /** Lo que suena, con su volumen: empieza con lo elegido en el mezclador. */
   mix: Map<string, number>;
   onMixChange: (mix: Map<string, number>) => void;
@@ -60,7 +60,7 @@ export default function PlayAlong({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const headRef = useRef<HTMLElement | null>(null);
   const leadHeadRef = useRef<HTMLElement | null>(null);
-  const audioRef = useRef<PlayAlongAudio | null>(null);
+  const audioRef = useRef<SongAudio | null>(null);
   const frameRef = useRef(0);
   const leadRef = useRef<CountIn | null>(null);
   const barRef = useRef(0);
@@ -99,12 +99,13 @@ export default function PlayAlong({
 
   useEffect(() => {
     if (!timeline) return;
-    const audio = new PlayAlongAudio(
-      tracksRef.current,
+    const audio = new SongAudio(tracksRef.current, {
       duration,
-      timeline.semitones + (score.semitones ?? 0),
-      async (id) => (await freshUrlRef.current?.(id)) ?? null,
-    );
+      semitones: timeline.semitones + (score.semitones ?? 0),
+      freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
+      onInterrupted: () => haltRef.current(),
+      onError: (caught) => setError(caught.message),
+    });
     audioRef.current = audio;
     return () => {
       // También si cambian las pistas a mitad (p. ej. al acabar de separarlas).
@@ -119,9 +120,7 @@ export default function PlayAlong({
   }, [duration, score.semitones, signature, timeline]);
 
   useEffect(() => {
-    audioRef.current?.setMix(mix).catch((caught: unknown) => {
-      setError(caught instanceof Error ? caught.message : "Could not load the track");
-    });
+    audioRef.current?.setMix(mix);
   }, [mix, timeline]);
 
   useEffect(() => {
@@ -219,6 +218,9 @@ export default function PlayAlong({
     setState("stopped");
   }, []);
 
+  const haltRef = useRef(halt);
+  haltRef.current = halt;
+
   // El bucle usa siempre la escala actual, aunque se gire la tableta a mitad.
   const drawRef = useRef<() => void>(() => undefined);
   drawRef.current = () => {
@@ -262,18 +264,23 @@ export default function PlayAlong({
     if (!audio || !timeline) return;
     halt();
     const attempt = attemptRef.current;
-    audio.unlock();
+    takeStage(halt);
     setError(null);
     setProgress("");
     setState("loading");
     goTo(start);
     const lead = countIn(timeline, start);
     try {
-      await audio.setMix(mix);
-      await audio.play(lead, (ready, total) => {
-        if (attempt === attemptRef.current) setProgress(total > 1 ? ` ${ready + 1}/${total}` : "");
+      audio.setMix(mix);
+      const started = await audio.play({
+        from: lead.end,
+        lead,
+        onProgress: (ready, total) => {
+          if (attempt !== attemptRef.current) return;
+          setProgress(total > 1 ? ` ${Math.min(ready + 1, total)}/${total}` : "");
+        },
       });
-      if (attempt !== attemptRef.current || !audio.playing) return;
+      if (attempt !== attemptRef.current || !started) return;
       leadRef.current = lead;
       setState("playing");
       frameRef.current = window.requestAnimationFrame(() => drawRef.current());

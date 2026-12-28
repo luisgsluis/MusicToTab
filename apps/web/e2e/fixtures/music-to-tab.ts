@@ -46,6 +46,41 @@ export const assets = [
   })),
 ];
 
+/** Un tono distinto por pista, para saber cuáles se oyen. */
+export const TONES: Record<string, number> = Object.fromEntries(
+  assets.map((asset, index) => [asset.stem_name ?? "original", 300 + index * 200]),
+);
+const TONE_RATE = 16_000;
+
+/** WAV PCM de 16 bits tan largo como la canción; solo se calcula el trozo pedido. */
+function toneBytes(hz: number, from: number, to: number): Buffer {
+  const size = Math.round(assets[0].duration_seconds * TONE_RATE) * 2;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + size, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(TONE_RATE, 24);
+  head.writeUInt32LE(TONE_RATE * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(size, 40);
+  const end = Math.min(to, 43 + size);
+  const out = Buffer.alloc(end - from + 1);
+  for (let byte = from; byte <= end; byte += 1) {
+    if (byte < 44) out[byte - from] = head[byte];
+    else {
+      const frame = (byte - 44) >> 1;
+      const value = Math.round(Math.sin((2 * Math.PI * hz * frame) / TONE_RATE) * 3_000) & 0xffff;
+      out[byte - from] = byte % 2 === 0 ? value & 0xff : value >> 8;
+    }
+  }
+  return out;
+}
+
 const instruments = [
   "voice",
   "acoustic_piano",
@@ -262,7 +297,7 @@ async function fulfillJson(route: Route, value: unknown, status = 200) {
 
 export async function installMusicToTabMocks(
   page: Page,
-  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean } = {},
+  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean; tones?: { delay: number } } = {},
 ) {
   let uploadAttempts = 0;
   let expired = options.expiredAudio === true;
@@ -276,6 +311,19 @@ export async function installMusicToTabMocks(
       "base64",
     );
     await route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
+  });
+
+  await page.route("**/fixtures/tone/*.wav", async (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop()!.replace(".wav", "");
+    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "")!;
+    await new Promise((resolve) => setTimeout(resolve, options.tones?.delay ?? 0));
+    await route
+      .fulfill({
+        status: 206,
+        contentType: "audio/wav",
+        body: toneBytes(TONES[name], Number(from), Number(to)),
+      })
+      .catch(() => undefined);
   });
 
   await page.route("**/fixtures/silence.wav.expired", (route) => {
@@ -371,7 +419,12 @@ export async function installMusicToTabMocks(
       // Los enlaces dados al abrir la página ya no valen al ir a tocar.
       await fulfillJson(
         route,
-        expired ? assets.map((asset) => ({ ...asset, download_url: `${AUDIO_URL}.expired` })) : assets,
+        options.tones
+          ? assets.map((asset) => ({
+              ...asset,
+              download_url: AUDIO_URL.replace("silence", `tone/${asset.stem_name ?? "original"}`),
+            }))
+          : expired ? assets.map((asset) => ({ ...asset, download_url: `${AUDIO_URL}.expired` })) : assets,
       );
       return;
     }

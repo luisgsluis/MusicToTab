@@ -1,0 +1,207 @@
+import { expect, test, type Page } from "@playwright/test";
+import { installMusicToTabMocks, PROJECT_ID, TONES } from "./fixtures/music-to-tab";
+
+// Escucha lo que sale de verdad por el altavoz: cada pista es un tono distinto.
+test.skip(({ viewport }) => viewport?.width !== 1024, "Se prueba una vez, con el tamaño de un iPad");
+
+type Heard = Window & { heard: () => number[]; contexts: AudioContext[]; stuck: boolean };
+
+async function listen(page: Page) {
+  await page.addInitScript(() => {
+    const self = window as unknown as Heard;
+    self.contexts = [];
+    self.stuck = false;
+    const probes: AnalyserNode[] = [];
+    const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+    AudioNode.prototype.connect = function patched(this: AudioNode, ...args: unknown[]) {
+      const target = args[0];
+      if (target instanceof AudioDestinationNode) {
+        let index = self.contexts.indexOf(target.context as AudioContext);
+        if (index < 0) {
+          index = self.contexts.push(target.context as AudioContext) - 1;
+          const probe = target.context.createAnalyser();
+          probe.fftSize = 8192;
+          probe.smoothingTimeConstant = 0;
+          probes.push(probe);
+        }
+        connect.call(this, probes[index]);
+      }
+      return connect.apply(this, args);
+    } as typeof AudioNode.prototype.connect;
+    // Como en Safari: la promesa puede no llegar nunca, y una salida puede quedarse muerta.
+    const resume = AudioContext.prototype.resume;
+    AudioContext.prototype.resume = function patched() {
+      if (!self.stuck || !self.contexts.includes(this)) void resume.call(this);
+      return new Promise(() => undefined);
+    };
+    self.heard = () => {
+      const found = new Set<number>();
+      probes.forEach((probe, index) => {
+        if (self.contexts[index].state !== "running") return;
+        const bins = new Float32Array(probe.frequencyBinCount);
+        probe.getFloatFrequencyData(bins);
+        for (let hz = 300; hz <= 1500; hz += 200) {
+          const bin = Math.round((hz * probe.fftSize) / probe.context.sampleRate);
+          if (Math.max(...bins.slice(bin - 1, bin + 2)) > -60) found.add(hz);
+        }
+      });
+      return [...found].sort((left, right) => left - right);
+    };
+  });
+}
+
+const heard = (page: Page) => page.evaluate(() => (window as unknown as Heard).heard());
+const tones = (...names: string[]) => names.map((name) => TONES[name]).sort((a, b) => a - b);
+const STEMS = ["vocals", "piano", "bass", "drums", "guitar", "other"];
+
+async function expectSilence(page: Page, during = 1_500) {
+  await page.waitForTimeout(350);
+  const until = Date.now() + during;
+  while (Date.now() < until) {
+    expect(await heard(page)).toEqual([]);
+    await page.waitForTimeout(60);
+  }
+}
+
+async function openMixer(page: Page, delay = 0) {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay } });
+  await page.goto(`/projects/${PROJECT_ID}?view=audio`);
+  await page.locator(".audio-mixer").waitFor({ state: "visible" });
+}
+
+const include = (page: Page, name: string) =>
+  page.getByRole("button", { name: `Include ${name} in playback` }).locator("visible=true");
+const play = (page: Page) => page.getByRole("button", { name: "Play", exact: true });
+const pause = (page: Page) => page.getByRole("button", { name: "Pause", exact: true });
+
+test("el mezclador: se oye lo elegido, y al quitar o parar se calla", async ({ page }) => {
+  await openMixer(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+
+  await include(page, "Vocals").click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS.slice(1)));
+  await include(page, "Vocals").click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+
+  await page.getByRole("slider", { name: "Audio position" }).fill("120");
+  await expect(page.locator(".transport-time")).toHaveText(/^2:0[0-3]/);
+  await page.waitForTimeout(700); // el salto calla un instante
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  // Pasa de un trozo al siguiente sin huecos.
+  const until = Date.now() + 7_000;
+  while (Date.now() < until) {
+    expect(await heard(page)).toEqual(tones(...STEMS));
+    await page.waitForTimeout(80);
+  }
+
+  await pause(page).click();
+  await expectSilence(page);
+  const place = await page.locator(".transport-time").textContent();
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  expect(Number(place!.slice(2))).toBeGreaterThan(7);
+
+  await page.getByRole("button", { name: "Stop and return to the beginning" }).click();
+  await expectSilence(page);
+});
+
+test("el mezclador: el original y las pistas no suenan a la vez", async ({ page }) => {
+  await openMixer(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  const original = page.locator(".mixer-select-toggle").locator("visible=true").first();
+  await original.click();
+  await expect.poll(() => heard(page)).toEqual(tones("original"));
+  await original.click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+});
+
+test("parar mientras carga: no empieza a sonar después", async ({ page }) => {
+  await openMixer(page, 900);
+  await play(page).click();
+  await page.waitForTimeout(500);
+  await pause(page).click();
+  await expectSilence(page, 3_000);
+
+  // Muchos toques seguidos: manda el último.
+  for (let index = 0; index < 5; index += 1) {
+    await play(page).click();
+    await page.waitForTimeout(120);
+    await pause(page).click();
+  }
+  await expectSilence(page, 3_000);
+  // Una pista quitada mientras se baja tampoco aparece luego.
+  await play(page).click();
+  await include(page, "Drums").click();
+  await expect.poll(() => heard(page), { timeout: 15_000 }).toEqual(tones("vocals", "piano", "bass", "guitar", "other"));
+});
+
+test("el tono: transporta, y al parar no queda nada dentro", async ({ page }) => {
+  await openMixer(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  await page.getByRole("button", { name: "Settings" }).click();
+  const pitch = page.getByRole("slider", { name: "Audio pitch shift in semitones" });
+  await pitch.fill("3");
+  await expect.poll(async () => (await heard(page)).length, { timeout: 10_000 }).toBeLessThan(6);
+  await expect(page.locator(".studio-inline-error")).toHaveCount(0);
+  await pause(page).click();
+  await expectSilence(page);
+  await pitch.fill("0");
+  await expectSilence(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+});
+
+test("si el sistema corta el audio, se ve parado y vuelve a sonar", async ({ page }) => {
+  await openMixer(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  await page.evaluate(() => (window as unknown as Heard).contexts.forEach((item) => void item.suspend()));
+  await expect(play(page)).toBeVisible();
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+
+  // La salida de antes ya no responde: se abre otra.
+  await page.evaluate(() => {
+    const self = window as unknown as Heard;
+    self.stuck = true;
+    self.contexts.forEach((item) => void item.suspend());
+  });
+  await expect(play(page)).toBeVisible();
+  await play(page).click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
+});
+
+test("tocar con la partitura: solo se oye lo elegido, y al salir no queda nada", async ({ page }) => {
+  await openMixer(page);
+  await play(page).click();
+  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  await page.getByRole("button", { name: /^Song|^Prepare/i }).locator("visible=true").first().click();
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  // El mezclador se ha callado.
+  await expectSilence(page, 600);
+
+  const start = reader.getByRole("button", { name: "▶ Play" });
+  const halt = reader.getByRole("button", { name: "❚❚ Pause" });
+  await start.click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
+  for (const name of ["Drums", "Guitar", "Other", "Bass", "Piano"]) {
+    await reader.getByRole("button", { name, exact: true }).click();
+  }
+  await expect.poll(() => heard(page)).toEqual(tones("vocals"));
+  await reader.getByRole("button", { name: "Next bar" }).click();
+  await reader.getByRole("button", { name: "Next bar" }).click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones("vocals"));
+  await halt.click();
+  await expectSilence(page);
+  await start.click();
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones("vocals"));
+  await page.keyboard.press("Escape");
+  await expect(reader).toBeHidden();
+  await expectSilence(page);
+});

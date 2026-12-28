@@ -5,6 +5,7 @@ import type { Smplr } from "smplr";
 import { apiFetch } from "../lib/api";
 import { useModalFocusTrap } from "../lib/modal-focus";
 import type { MusicalEvent } from "../lib/score";
+import { takeStage } from "../lib/song-audio";
 import PianoKeyboardPlayer, {
   assignPianoHands,
   type PianoHand,
@@ -844,6 +845,7 @@ export default function MidiStudioPlayer({
       setError("Select at least one audible MIDI track.");
       return;
     }
+    takeStage(giveWayRef.current);
     try {
       let context = contextRef.current;
       if (!context || context.state === "closed") {
@@ -904,6 +906,9 @@ export default function MidiStudioPlayer({
 
   const pauseRef = useRef(pause);
   pauseRef.current = pause;
+  const giveWayRef = useRef(() => {
+    if (playbackIntentRef.current) pauseRef.current();
+  });
   useEffect(() => {
     if (silenced && playbackIntentRef.current) pauseRef.current();
   }, [silenced]);

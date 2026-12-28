@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { useModalFocusTrap } from "../lib/modal-focus";
+import { SongAudio, takeStage } from "../lib/song-audio";
 
 export interface AudioMixerTrack {
   id: string;
@@ -24,6 +25,10 @@ interface Mp3ExportResponse {
 
 interface Props {
   tracks: AudioMixerTrack[];
+  /** Lo que dura la canción. */
+  duration?: number | null;
+  /** Enlace nuevo de una pista, si el que había ha caducado. */
+  freshUrl?: (trackId: string) => Promise<string | null>;
   mixExportUrl?: string;
   /** Otra cosa está sonando: calla sin perder la posición. */
   silenced?: boolean;
@@ -36,17 +41,12 @@ interface Props {
   onSplitGuitars?: (track: AudioMixerTrack) => void;
 }
 
-interface AudioGraphTrack {
-  source: MediaElementAudioSourceNode;
-  gain: GainNode;
-}
-
-type SignalsmithStretchNode = import("signalsmith-stretch").SignalsmithStretchNode;
-
 const SPECTRUM_BANDS = 64;
 const SPECTRUM_MIN_HZ = 40;
 const SPECTRUM_MAX_HZ = 16_000;
-const PITCH_TONALITY_LIMIT_HZ = 8_000;
+const DEFAULT_VOLUME = 0.86;
+/** Al arrastrar la posición o el tono no se vuelve a empezar en cada paso. */
+const SETTLE_MS = 140;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0:00.0";
@@ -100,38 +100,33 @@ function TrackWaveform({
 
 export default function AudioStemMixer({
   tracks,
+  duration: songDuration,
+  freshUrl,
   mixExportUrl,
   silenced = false,
   onMixChange,
   onSelectTranscription,
   onSplitGuitars,
 }: Props) {
-  const audioRefs = useRef(new Map<string, HTMLAudioElement>());
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const mixBusRef = useRef<GainNode | null>(null);
-  const pitchNodeRef = useRef<SignalsmithStretchNode | null>(null);
-  const pitchLatencyRef = useRef(0);
-  const pitchSemitonesRef = useRef(0);
-  const audioGraphRef = useRef(new Map<string, AudioGraphTrack>());
+  const audioRef = useRef<SongAudio | null>(null);
+  const settleRef = useRef(0);
   const frequencyDataRef = useRef<Float32Array<ArrayBuffer> | null>(null);
   const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationRef = useRef<number | null>(null);
   const lastUiUpdateRef = useRef(0);
+  /** Se ha pulsado Play y no se ha parado, aunque aún se estén cargando las pistas. */
+  const wantedRef = useRef(false);
   const positionRef = useRef(0);
   const selectedRef = useRef(new Set(tracks.filter((track) => track.defaultSelected).map((track) => track.id)));
-  const effectiveIdsRef = useRef(new Set(selectedRef.current));
-  /** Los que suenan de verdad: el original o las pistas, nunca los dos. */
-  const playableRef = useRef<HTMLAudioElement[]>([]);
   const stemsBeforeMixRef = useRef<Set<string> | null>(null);
-  const volumesRef = useRef<Record<string, number>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set(selectedRef.current));
   const [muted, setMuted] = useState<Set<string>>(new Set());
   const [solo, setSolo] = useState<Set<string>>(new Set());
   const [volumes, setVolumes] = useState<Record<string, number>>({});
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [readDuration, setReadDuration] = useState(0);
+  const duration = songDuration || readDuration;
   const [pitchSemitones, setPitchSemitones] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
@@ -145,6 +140,10 @@ export default function AudioStemMixer({
   const trackSheetRef = useModalFocusTrap<HTMLElement>(openTrackMenu !== null, () => setOpenTrackMenu(null));
 
   const signature = tracks.map((track) => track.id).join("|");
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const freshUrlRef = useRef(freshUrl);
+  freshUrlRef.current = freshUrl;
 
   function transcriptionBackendFor(track: AudioMixerTrack): TrackTranscriptionBackend {
     return track.stemName === "piano"
@@ -177,7 +176,11 @@ export default function AudioStemMixer({
     return [...selected].filter((id) => !muted.has(id) && (!soloed || solo.has(id)));
   }, [muted, selected, solo]);
 
-  const mixSelected = tracks.some((track) => track.kind === "mix" && selected.has(track.id));
+  /** Lo que se oye, con su volumen. */
+  const mix = useMemo(
+    () => new Map(effectiveIds.map((id) => [id, volumes[id] ?? DEFAULT_VOLUME])),
+    [effectiveIds, volumes],
+  );
 
   const paintSpectrum = useCallback((active: boolean) => {
     const canvas = spectrumCanvasRef.current;
@@ -198,7 +201,7 @@ export default function AudioStemMixer({
     drawing.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     drawing.clearRect(0, 0, width, height);
 
-    const analyser = analyserRef.current;
+    const analyser = audioRef.current?.analyser;
     if (!active || !analyser) return;
     let frequencyData = frequencyDataRef.current;
     if (!frequencyData || frequencyData.length !== analyser.frequencyBinCount) {
@@ -209,7 +212,7 @@ export default function AudioStemMixer({
     }
     analyser.getFloatFrequencyData(frequencyData);
 
-    const sampleRate = audioContextRef.current?.sampleRate ?? 44_100;
+    const sampleRate = analyser.context.sampleRate;
     const binWidth = sampleRate / analyser.fftSize;
     const frequencyRatio = SPECTRUM_MAX_HZ / SPECTRUM_MIN_HZ;
     const bandSlot = width / SPECTRUM_BANDS;
@@ -248,102 +251,6 @@ export default function AudioStemMixer({
     }
   }, []);
 
-  const syncAudioGraph = useCallback(() => {
-    const context = audioContextRef.current;
-    if (!context) return;
-    for (const [id, graph] of audioGraphRef.current) {
-      const target = effectiveIdsRef.current.has(id) ? (volumesRef.current[id] ?? 0.86) : 0;
-      graph.gain.gain.setTargetAtTime(target, context.currentTime, 0.012);
-    }
-  }, []);
-
-  /** Sin cambio de tono la mezcla va directa: el transpositor colorea el sonido y gasta CPU. */
-  const routePitch = useCallback(async () => {
-    const context = audioContextRef.current;
-    const mixBus = mixBusRef.current;
-    const analyser = analyserRef.current;
-    if (!context || !mixBus || !analyser) return;
-    if (pitchSemitonesRef.current !== 0 && !pitchNodeRef.current) {
-      if (!context.audioWorklet) {
-        throw new Error("This browser cannot shift audio pitch in real time.");
-      }
-      const { default: createSignalsmithStretch } = await import("signalsmith-stretch");
-      const created = await createSignalsmithStretch(context, {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: "explicit",
-      });
-      await created.configure({ preset: "default", splitComputation: true });
-      pitchLatencyRef.current = await created.latency();
-      // Mientras se preparaba, el reproductor pudo cerrarse u otra llamada adelantarse.
-      if (audioContextRef.current !== context) return;
-      if (!pitchNodeRef.current) {
-        pitchNodeRef.current = created;
-        created.connect(analyser);
-      }
-    }
-    const semitones = pitchSemitonesRef.current;
-    const pitchNode = pitchNodeRef.current;
-    if (pitchNode) {
-      await pitchNode.schedule({
-        active: semitones !== 0,
-        output: context.currentTime + (semitones !== 0 ? pitchLatencyRef.current : 0),
-        rate: 1,
-        semitones,
-        tonalityHz: PITCH_TONALITY_LIMIT_HZ,
-        formantSemitones: 0,
-        formantCompensation: true,
-        formantBaseHz: 0,
-      });
-      if (audioContextRef.current !== context) return;
-    }
-    mixBus.disconnect();
-    mixBus.connect(pitchNode && semitones !== 0 ? pitchNode : analyser);
-  }, []);
-
-  const ensureAudioGraph = useCallback(async () => {
-    let context = audioContextRef.current;
-    if (!context) {
-      context = new AudioContext();
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 4096;
-      analyser.minDecibels = -95;
-      analyser.maxDecibels = -12;
-      analyser.smoothingTimeConstant = 0.42;
-      audioContextRef.current = context;
-      analyserRef.current = analyser;
-    }
-    const analyser = analyserRef.current;
-    if (!analyser) return;
-
-    let mixBus = mixBusRef.current;
-    if (!mixBus) {
-      mixBus = context.createGain();
-      mixBusRef.current = mixBus;
-      analyser.connect(context.destination);
-    }
-
-    for (const [id, audio] of audioRefs.current) {
-      if (audioGraphRef.current.has(id)) continue;
-      const source = context.createMediaElementSource(audio);
-      const gain = context.createGain();
-      source.connect(gain);
-      gain.connect(mixBus);
-      audioGraphRef.current.set(id, { source, gain });
-    }
-    syncAudioGraph();
-    if (context.state === "suspended") await context.resume();
-    await routePitch();
-  }, [routePitch, syncAudioGraph]);
-
-  useEffect(() => {
-    effectiveIdsRef.current = new Set(effectiveIds);
-    volumesRef.current = volumes;
-    syncAudioGraph();
-  }, [effectiveIds, syncAudioGraph, volumes]);
-
   const stopAnimation = useCallback(() => {
     if (animationRef.current !== null) {
       window.cancelAnimationFrame(animationRef.current);
@@ -351,149 +258,113 @@ export default function AudioStemMixer({
     }
   }, []);
 
-  const haltAudioElements = useCallback(() => {
-    for (const audio of audioRefs.current.values()) audio.pause();
-  }, []);
+  const pause = useCallback(() => {
+    wantedRef.current = false;
+    window.clearTimeout(settleRef.current);
+    audioRef.current?.stop();
+    stopAnimation();
+    paintSpectrum(false);
+    setPlaying(false);
+  }, [paintSpectrum, stopAnimation]);
 
   const animate = useCallback(() => {
-    const master = playableRef.current[0];
-    if (effectiveIdsRef.current.size === 0 || !master) {
-      haltAudioElements();
-      setPlaying(false);
-      paintSpectrum(false);
-      animationRef.current = null;
-      return;
-    }
-    const current = master.currentTime;
+    animationRef.current = window.requestAnimationFrame(animate);
+    const audio = audioRef.current;
+    // Cargando, o recolocándose: la posición es la que se ha pedido.
+    if (!audio?.playing) return;
+    const current = Math.max(positionRef.current, audio.position);
     positionRef.current = current;
     if (performance.now() - lastUiUpdateRef.current > 45) {
       setPosition(current);
       lastUiUpdateRef.current = performance.now();
     }
-    for (const audio of playableRef.current) {
-      if (audio !== master && Math.abs(audio.currentTime - current) > 0.05) {
-        audio.currentTime = Math.min(
-          current,
-          Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.01) : current,
-        );
-      }
-    }
     paintSpectrum(true);
-    if (master.ended || (duration > 0 && current >= duration - 0.03)) {
-      haltAudioElements();
-      setPlaying(false);
-      paintSpectrum(false);
-      animationRef.current = null;
-      return;
-    }
-    animationRef.current = window.requestAnimationFrame(animate);
-  }, [duration, haltAudioElements, paintSpectrum]);
-
-  const pause = useCallback(() => {
-    haltAudioElements();
-    stopAnimation();
-    paintSpectrum(false);
-    setPlaying(false);
-  }, [haltAudioElements, paintSpectrum, stopAnimation]);
+    const end = duration || audio.duration;
+    if (end > 0 && current >= end - 0.03) pause();
+  }, [duration, paintSpectrum, pause]);
 
   useEffect(() => {
     if (silenced) pause();
   }, [pause, silenced]);
 
   useEffect(() => {
-    onMixChange?.(new Map(effectiveIds.map((id) => [id, volumes[id] ?? 0.86])));
-  }, [effectiveIds, onMixChange, volumes]);
+    onMixChange?.(mix);
+    // Sin nada que oír no hay nada en marcha.
+    if (mix.size === 0) pause();
+    audioRef.current?.setMix(mix);
+  }, [mix, onMixChange, pause]);
 
   useEffect(() => {
-    paintSpectrum(false);
-    const audioGraph = audioGraphRef.current;
+    const audio = new SongAudio(tracksRef.current, {
+      freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
+      onInterrupted: pause,
+      onError: (caught) => setError(caught.message),
+    });
+    audioRef.current = audio;
     return () => {
       pause();
-      for (const graph of audioGraph.values()) {
-        graph.source.disconnect();
-        graph.gain.disconnect();
-      }
-      audioGraph.clear();
-      pitchNodeRef.current?.disconnect();
-      mixBusRef.current?.disconnect();
-      analyserRef.current?.disconnect();
-      const context = audioContextRef.current;
-      audioContextRef.current = null;
-      analyserRef.current = null;
-      mixBusRef.current = null;
-      pitchNodeRef.current = null;
-      pitchLatencyRef.current = 0;
-      if (context && context.state !== "closed") void context.close();
+      audio.close();
+      audioRef.current = null;
     };
-  }, [paintSpectrum, pause]);
+  }, [pause, signature]);
 
-  async function play() {
-    setError(null);
-    if (effectiveIds.length === 0) {
-      setError("Select at least one audible track.");
-      return;
-    }
+  /** Empieza por donde esté la posición. */
+  async function start() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    takeStage(pause);
+    wantedRef.current = true;
+    setPlaying(true);
     stopAnimation();
-    effectiveIdsRef.current = new Set(effectiveIds);
-    volumesRef.current = volumes;
+    animationRef.current = window.requestAnimationFrame(animate);
     try {
-      await ensureAudioGraph();
-      // Keep every stem on the same clock. Selection, mute and solo are applied at
-      // the GainNode, because pausing one track makes it rejoin the mix late.
-      haltAudioElements();
-      const playable = tracks
-        .filter((track) => (track.kind === "mix") === mixSelected)
-        .flatMap((track) => audioRefs.current.get(track.id) ?? []);
-      playableRef.current = playable;
-      for (const audio of playable) {
-        const lastPlayablePosition = Number.isFinite(audio.duration)
-          ? Math.max(0, audio.duration - 0.01)
-          : positionRef.current;
-        audio.currentTime = Math.min(positionRef.current, lastPlayablePosition);
-      }
-      await Promise.all(playable.map((audio) => audio.play()));
-      setPlaying(true);
-      animationRef.current = window.requestAnimationFrame(animate);
+      audio.setMix(mix);
+      if (await audio.play({ from: positionRef.current })) setReadDuration(audio.duration);
     } catch (caught) {
       pause();
       setError(caught instanceof Error ? caught.message : "Could not start audio playback");
     }
   }
 
+  function play() {
+    setError(null);
+    if (effectiveIds.length === 0) {
+      setError("Select at least one audible track.");
+      return;
+    }
+    if (duration > 0 && positionRef.current >= duration - 0.05) positionRef.current = 0;
+    void start();
+  }
+
   function stop() {
     pause();
     positionRef.current = 0;
     setPosition(0);
-    for (const audio of audioRefs.current.values()) audio.currentTime = 0;
   }
+
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
 
   function seek(next: number) {
     const target = Math.max(0, Math.min(duration, next));
+    audioRef.current?.stop();
     positionRef.current = target;
     setPosition(target);
-    for (const audio of audioRefs.current.values()) {
-      if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(target, Math.max(0, audio.duration - 0.01));
-    }
+    window.clearTimeout(settleRef.current);
+    if (!wantedRef.current) return;
+    settleRef.current = window.setTimeout(() => void startRef.current(), SETTLE_MS);
   }
 
   function changePitch(next: number) {
     const semitones = Math.max(-6, Math.min(6, Math.round(next)));
-    pitchSemitonesRef.current = semitones;
     setPitchSemitones(semitones);
-    void routePitch().catch(() => setError("Could not apply the requested pitch shift."));
+    audioRef.current?.setSemitones(semitones).catch(() => {
+      pause();
+      setError("Could not apply the requested pitch shift.");
+    });
   }
-
-  // Pasar del original a las pistas, o al revés, con la canción sonando: sigue donde iba.
-  const playRef = useRef(play);
-  useEffect(() => {
-    playRef.current = play;
-  });
-  const playingGroupRef = useRef(mixSelected);
-  useEffect(() => {
-    if (playingGroupRef.current === mixSelected) return;
-    playingGroupRef.current = mixSelected;
-    if (playableRef.current.some((audio) => !audio.paused)) void playRef.current();
-  }, [mixSelected]);
 
   function toggleSelected(id: string) {
     const kindOf = new Map(tracks.map((track) => [track.id, track.kind]));
@@ -580,7 +451,7 @@ export default function AudioStemMixer({
       .filter((track) => onlyOriginal || track.kind === "stem")
       .map((track) => ({
         audio_asset_id: track.id,
-        volume: volumes[track.id] ?? 0.86,
+        volume: volumes[track.id] ?? DEFAULT_VOLUME,
       }));
     if (mixTracks.length === 0) {
       setError("Select at least one audible track to export the mix.");
@@ -696,7 +567,7 @@ export default function AudioStemMixer({
           const active = selected.has(track.id);
           const isMuted = muted.has(track.id);
           const isSolo = solo.has(track.id);
-          const volume = volumes[track.id] ?? 0.86;
+          const volume = volumes[track.id] ?? DEFAULT_VOLUME;
           return (
             <Fragment key={track.id}>
             <div className={`mixer-track mixer-track-desktop ${active ? "is-active" : ""}`}>
@@ -740,8 +611,6 @@ export default function AudioStemMixer({
                 onChange={(event) => {
                   const next = Number(event.target.value);
                   setVolumes((current) => ({ ...current, [track.id]: next }));
-                  volumesRef.current = { ...volumesRef.current, [track.id]: next };
-                  syncAudioGraph();
                 }}
               />
               <span className="mixer-db">{volume === 0 ? "−∞" : `${Math.round(20 * Math.log10(volume))}`} dB</span>
@@ -836,8 +705,6 @@ export default function AudioStemMixer({
                   onChange={(event) => {
                     const next = Number(event.target.value);
                     setVolumes((current) => ({ ...current, [track.id]: next }));
-                    volumesRef.current = { ...volumesRef.current, [track.id]: next };
-                    syncAudioGraph();
                   }}
                 />
                 <output>{volume === 0 ? "−∞" : `${Math.round(20 * Math.log10(volume))}`} dB</output>
@@ -867,25 +734,6 @@ export default function AudioStemMixer({
                 </>
               )}
             </article>
-            <audio
-                ref={(element) => {
-                  if (element) audioRefs.current.set(track.id, element);
-                  else audioRefs.current.delete(track.id);
-                }}
-                crossOrigin="anonymous"
-                src={track.url}
-                preload="metadata"
-                onLoadedMetadata={(event) => {
-                  const audio = event.currentTarget;
-                  const trackDuration = audio.duration;
-                  audio.volume = 1;
-                  audio.playbackRate = 1;
-                  audio.preservesPitch = false;
-                  if (Number.isFinite(trackDuration)) {
-                    setDuration((current) => Math.max(current, trackDuration));
-                  }
-                }}
-              />
             </Fragment>
           );
         })}

@@ -203,6 +203,13 @@ export default function ProjectPage() {
     setRequest({ mode: "want", firstTime: true });
   }, []);
 
+  const freshAudioUrl = useCallback(
+    async (id: string) => {
+      const latest = await apiFetch<Asset[]>(`/v1/projects/${projectId}/assets`, {}, true);
+      return latest.find((asset) => asset.id === id)?.download_url ?? null;
+    },
+    [projectId],
+  );
   /** La mezcla del mezclador es la que se oye al tocar, hasta que se elija otra allí. */
   const rememberMix = useCallback((mix: Map<string, number>) => {
     const key = JSON.stringify([...mix]);
@@ -852,6 +859,8 @@ export default function ProjectPage() {
               <AudioStemMixer
                   key={`audio-workspace-${audioMixerTracks.map((track) => track.id).join("-")}`}
                   tracks={audioMixerTracks}
+                  duration={projectAudio?.duration_seconds}
+                  freshUrl={freshAudioUrl}
                   mixExportUrl={`/v1/projects/${projectId}/exports/audio-mix/mp3`}
                   silenced={playing !== null}
                   onMixChange={rememberMix}
@@ -938,13 +947,10 @@ export default function ProjectPage() {
         <PlayAlong
           score={playing}
           tracks={audioMixerTracks.map(playable)}
-          duration={projectAudio.duration_seconds ?? 240}
+          duration={projectAudio.duration_seconds ?? undefined}
           mix={currentMix}
           onMixChange={setPlayMix}
-          freshUrl={async (id) => {
-            const latest = await apiFetch<Asset[]>(`/v1/projects/${projectId}/assets`, {}, true);
-            return latest.find((asset) => asset.id === id)?.download_url ?? null;
-          }}
+          freshUrl={freshAudioUrl}
           onSeparate={
             latestAudioStems.size === 0
               ? () => { setPlaying(null); setRequest({ mode: "want", goal: "stems" }); }
