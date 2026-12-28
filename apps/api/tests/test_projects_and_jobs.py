@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import uuid
@@ -210,6 +211,61 @@ async def test_waveform_says_when_a_track_sounds(client: AsyncClient, auth_heade
     assert (await client.get(original, headers=auth_headers)).status_code in (200, 422)
     missing = f"/v1/projects/{pid}/assets/{uuid.uuid4()}/waveform"
     assert (await client.get(missing, headers=auth_headers)).status_code == 404
+
+
+async def test_tracks_are_prepared_in_another_key(client: AsyncClient, auth_headers, storage):
+    pid = await _create_project(client, auth_headers)
+    original_id = await _upload_ready_asset(client, auth_headers, pid, storage)
+    sm = create_sessionmaker(client._transport.app.state.engine)  # type: ignore[attr-defined]
+    ids: dict[str, str] = {}
+    async with sm() as session:
+        for name in ("piano", "drums"):
+            stem = AudioAsset(
+                project_id=uuid.UUID(pid),
+                kind="stem",
+                uri=f"projects/{pid}/assets/{name}.wav",
+                status="ready",
+                stem_name=name,
+                parent_asset_id=uuid.UUID(original_id),
+            )
+            session.add(stem)
+            await session.flush()
+            ids[name] = str(stem.id)
+            await storage.put_bytes(stem.uri, _wav_bytes(3.0, 44_100), "audio/wav")
+        await session.commit()
+
+    async def ask(name: str, semitones: int) -> str:
+        answer = await client.post(
+            f"/v1/projects/{pid}/assets/{ids[name]}/pitched",
+            json={"semitones": semitones},
+            headers=auth_headers,
+        )
+        assert answer.status_code == 200, answer.text
+        return answer.json()["download_url"].removeprefix("local://")
+
+    # A la vez, como las pide la web: se hace una sola vez.
+    first, second = await asyncio.gather(ask("piano", -2), ask("piano", -2))
+    assert first == second
+    audio, rate = sf.read(io.BytesIO(await storage.get_bytes(first)))
+    assert (rate, len(audio)) == (44_100, 3 * 44_100)
+    spectrum = np.abs(np.fft.rfft(audio if audio.ndim == 1 else audio[:, 0]))
+    heard = np.argmax(spectrum) * rate / len(audio)
+    assert heard == pytest.approx(110 * 2 ** (-2 / 12), abs=1.5)
+
+    # La batería, y todo sin cambio de tono, es la pista de siempre.
+    assert await ask("drums", -2) == f"projects/{pid}/assets/drums.wav"
+    assert await ask("piano", 0) == f"projects/{pid}/assets/piano.wav"
+
+    # Se guardan los dos últimos tonos.
+    third = await ask("piano", 1)
+    await ask("piano", -2)
+    fourth = await ask("piano", 3)
+    assert await storage.head(third) is None
+    assert await storage.head(first) is not None and await storage.head(fourth) is not None
+
+    url = f"/v1/projects/{pid}/assets/{ids['piano']}"
+    assert (await client.delete(url, headers=auth_headers)).status_code == 204
+    assert await storage.delete_prefix(f"projects/{pid}/pitched/") == 0
 
 
 async def test_guitar_stem_can_be_split_into_lead_and_rhythm_job(

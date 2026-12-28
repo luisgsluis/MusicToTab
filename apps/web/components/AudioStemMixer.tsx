@@ -32,6 +32,8 @@ interface Props {
   duration?: number | null;
   /** Enlace nuevo de una pista, si el que había ha caducado. */
   freshUrl?: (trackId: string) => Promise<string | null>;
+  /** Enlace de una pista en otro tono. */
+  pitched?: (trackId: string, semitones: number) => Promise<string>;
   mixExportUrl?: string;
   /** Otra cosa está sonando: calla sin perder la posición. */
   silenced?: boolean;
@@ -49,8 +51,10 @@ const SPECTRUM_MIN_HZ = 40;
 const SPECTRUM_MAX_HZ = 16_000;
 const WAVEFORM_BARS = 104;
 const DEFAULT_VOLUME = 0.86;
-/** Al arrastrar la posición o el tono no se vuelve a empezar en cada paso. */
+/** Al arrastrar la posición no se vuelve a empezar en cada paso. */
 const SETTLE_MS = 140;
+/** Cada tono nuevo lo prepara el servidor: se espera a que se elija uno. */
+const PITCH_SETTLE_MS = 500;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0:00.0";
@@ -99,6 +103,7 @@ export default function AudioStemMixer({
   waveforms,
   duration: songDuration,
   freshUrl,
+  pitched,
   mixExportUrl,
   silenced = false,
   onMixChange,
@@ -125,6 +130,9 @@ export default function AudioStemMixer({
   const [readDuration, setReadDuration] = useState(0);
   const duration = songDuration || readDuration;
   const [pitchSemitones, setPitchSemitones] = useState(0);
+  const pitchRef = useRef(0);
+  const pitchTimerRef = useRef(0);
+  const [changingKey, setChangingKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [exportingMix, setExportingMix] = useState(false);
@@ -294,16 +302,19 @@ export default function AudioStemMixer({
   useEffect(() => {
     const audio = new SongAudio(tracksRef.current, {
       freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
+      pitched,
+      semitones: pitchRef.current,
       onInterrupted: pause,
       onError: (caught) => setError(caught.message),
     });
     audioRef.current = audio;
     return () => {
+      window.clearTimeout(pitchTimerRef.current);
       pause();
       audio.close();
       audioRef.current = null;
     };
-  }, [pause, signature]);
+  }, [pause, pitched, signature]);
 
   /** Empieza por donde esté la posición. */
   async function start() {
@@ -314,12 +325,16 @@ export default function AudioStemMixer({
     setPlaying(true);
     stopAnimation();
     animationRef.current = window.requestAnimationFrame(animate);
+    setChangingKey(pitchRef.current !== 0);
     try {
+      void audio.setSemitones(pitchRef.current);
       audio.setMix(mix);
       if (await audio.play({ from: positionRef.current })) setReadDuration(audio.duration);
     } catch (caught) {
       pause();
       setError(caught instanceof Error ? caught.message : "Could not start audio playback");
+    } finally {
+      setChangingKey(false);
     }
   }
 
@@ -357,10 +372,21 @@ export default function AudioStemMixer({
   function changePitch(next: number) {
     const semitones = Math.max(-6, Math.min(6, Math.round(next)));
     setPitchSemitones(semitones);
-    audioRef.current?.setSemitones(semitones).catch(() => {
-      pause();
+    pitchRef.current = semitones;
+    window.clearTimeout(pitchTimerRef.current);
+    pitchTimerRef.current = window.setTimeout(() => void applyPitch(semitones), PITCH_SETTLE_MS);
+  }
+
+  async function applyPitch(semitones: number) {
+    setError(null);
+    setChangingKey(wantedRef.current);
+    try {
+      await audioRef.current?.setSemitones(semitones);
+    } catch {
       setError("Could not apply the requested pitch shift.");
-    });
+    }
+    // Si ya se ha pedido otro, el aviso es suyo.
+    if (pitchRef.current === semitones) setChangingKey(false);
   }
 
   function toggleSelected(id: string) {
@@ -515,7 +541,7 @@ export default function AudioStemMixer({
             </button>
           </div>
           <div id="audio-transport-settings" className={`audio-transport-settings ${settingsOpen ? "is-open" : ""}`}>
-            <label className="transport-tone audio-pitch-control" title="Shift pitch without changing speed while preserving formants">
+            <label className="transport-tone audio-pitch-control" title="Shift pitch without changing speed">
               <span>PITCH</span>
               <input
                 type="range"
@@ -545,6 +571,11 @@ export default function AudioStemMixer({
           </div>
         </div>
 
+        {changingKey && (
+          <p className="audio-key-status is-preparing" role="status">
+            Preparing the tracks in the new key. It only takes a while the first time.
+          </p>
+        )}
         <div className={`spectrum-panel ${spectrumExpanded ? "is-expanded" : ""}`} aria-label="Real-time spectrum analyzer from 40 Hz to 16 kHz">
           <canvas ref={spectrumCanvasRef} className="spectrum-canvas" aria-hidden="true" />
           <div className="spectrum-scale"><span>40 Hz</span><span>400 Hz</span><span>4 kHz</span><span>16 kHz</span></div>

@@ -94,7 +94,6 @@ test("opera mezcla, seek, tono, analizador y acciones de pista con tacto", async
   await expect(pitch).toHaveValue("0");
   await expect(page.getByRole("button", { name: "Download mix MP3" })).toBeVisible();
 
-  // The first playback gesture loads and starts the Signalsmith WASM/AudioWorklet.
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator(".audio-mixer .studio-inline-error")).toHaveCount(0);
 

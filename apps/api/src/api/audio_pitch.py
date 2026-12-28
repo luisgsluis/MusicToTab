@@ -1,5 +1,6 @@
 """Mezcla transportada: cambia el tono sin cambiar la duración (mismo motor que el reproductor)."""
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -54,3 +55,15 @@ def mix_transposed(
         for start in range(0, frames, sample_rate * 10):
             writer.write(pitched[:, start : start + sample_rate * 10].T)
     return frames / sample_rate, sample_rate, channels
+
+
+def shift_file(source: Path, target: Path, semitones: int) -> None:
+    """Una pista entera en otro tono, en WAV y con la misma duración."""
+    audio, sample_rate = sf.read(str(source), dtype="float32", always_2d=True)
+    shifted = shift_pitch(audio[:, :2].T, sample_rate, semitones)
+    np.clip(shifted, -1.0, 1.0, out=shifted)
+    sf.write(str(target), shifted.T, sample_rate, format="WAV", subtype="PCM_16")
+
+
+if __name__ == "__main__":
+    shift_file(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]))

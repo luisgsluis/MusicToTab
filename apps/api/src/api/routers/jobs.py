@@ -52,6 +52,7 @@ from api.schemas import (
     TranscriptionRequest,
 )
 from api.storage import get_storage
+from api.track_audio import derived_keys
 from api.worker_capabilities import quality_worker_available
 
 router = APIRouter(prefix="/v1", tags=["jobs"])
@@ -256,11 +257,13 @@ async def replace_output_family(
             for descendant in level:
                 if descendant.uri.startswith(f"projects/{project.id}/"):
                     object_keys.append(descendant.uri)
+                object_keys.extend(derived_keys(descendant))
                 await session.delete(descendant)
             await session.flush()
         for stem in stems:
             if stem.uri.startswith(f"projects/{project.id}/"):
                 object_keys.append(stem.uri)
+            object_keys.extend(derived_keys(stem))
             await session.delete(stem)
         removed["stems"] = len(stems) + sum(
             1 for asset in descendants if asset.kind == "stem"
@@ -396,7 +399,7 @@ async def replace_guitar_instance_outputs(
         descendant_levels.append(list(children))
         frontier = [asset.id for asset in children]
     descendants = [asset for level in descendant_levels for asset in level]
-    keys = [asset.uri for asset in [*descendants, *outputs]]
+    keys = [key for asset in [*descendants, *outputs] for key in (asset.uri, *derived_keys(asset))]
     for level in reversed(descendant_levels):
         for asset in level:
             await session.delete(asset)

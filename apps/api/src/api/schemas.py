@@ -68,6 +68,15 @@ class UploadResponse(BaseModel):
     expires_in: int
 
 
+class PitchedRequest(BaseModel):
+    # La versión para piano puede estar transportada y el reproductor sumar lo suyo.
+    semitones: int = Field(ge=-2 * MAX_SEMITONES, le=2 * MAX_SEMITONES)
+
+
+class PitchedResponse(BaseModel):
+    download_url: str
+
+
 class WaveformResponse(BaseModel):
     step_seconds: float
     # dBFS de cada tramo.

@@ -4,14 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api";
 import { engraveScore, splitIntoLines, type ScoreLine } from "../lib/engraving";
 import { useModalFocusTrap } from "../lib/modal-focus";
-import { soundStart, type Waveform } from "../lib/waveforms";
+import type { Waveform } from "../lib/waveforms";
 import { SongAudio, takeStage } from "../lib/song-audio";
 import {
   barAt,
   barEnd,
   barStart,
   countIn,
+  lateEntry,
   playheadX,
+  toggleTrack,
+  trackName,
   type CountIn,
   type PlayAlongTrack,
   type Timeline,
@@ -35,10 +38,9 @@ interface Props {
   onSeparate?: () => void;
   /** Enlace nuevo de una pista, si el que había ha caducado. */
   freshUrl?: (trackId: string) => Promise<string | null>;
+  pitched?: (trackId: string, semitones: number) => Promise<string>;
   onClose: () => void;
 }
-
-const DEFAULT_VOLUME = 0.86;
 
 export default function PlayAlong({
   score,
@@ -49,6 +51,7 @@ export default function PlayAlong({
   waveforms,
   onSeparate,
   freshUrl,
+  pitched,
   onClose,
 }: Props) {
   const [lines, setLines] = useState<ScoreLine[]>([]);
@@ -109,6 +112,7 @@ export default function PlayAlong({
       duration,
       semitones: timeline.semitones + (score.semitones ?? 0),
       freshUrl: async (id) => (await freshUrlRef.current?.(id)) ?? null,
+      pitched,
       onInterrupted: () => haltRef.current(),
       onError: (caught) => setError(caught.message),
     });
@@ -123,10 +127,11 @@ export default function PlayAlong({
       audio.close();
       audioRef.current = null;
     };
-  }, [duration, score.semitones, signature, timeline]);
+  }, [duration, pitched, score.semitones, signature, timeline]);
 
   useEffect(() => {
     audioRef.current?.setMix(mix);
+    audioRef.current?.prepare();
   }, [mix, timeline]);
 
   useEffect(() => {
@@ -220,17 +225,10 @@ export default function PlayAlong({
   }, [bar, state]);
   useEffect(() => setHeardFrom(barRef.current), [mix]);
 
-  /** Todo lo elegido calla más de dos compases: sin avisar parecería que no funciona. */
-  const entry = useMemo(() => {
-    if (!timeline || !waveforms || mix.size === 0) return null;
-    const { bars } = timeline;
-    const seconds = soundStart(waveforms, mix.keys(), barStart(bars[heardFrom]));
-    if (seconds === null || seconds <= barEnd(bars[Math.min(heardFrom + 1, bars.length - 1)])) return null;
-    const only = mix.size === 1 ? tracks.find((track) => mix.has(track.id)) : undefined;
-    const name = !only ? "Mix" : only.kind === "mix" ? "Original" : only.label;
-    const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-    return { bar: barAt(timeline, seconds + 0.12), text: `${name} starts at ${time}` };
-  }, [heardFrom, mix, timeline, tracks, waveforms]);
+  const entry = useMemo(
+    () => lateEntry(timeline, waveforms, tracks, mix, heardFrom),
+    [heardFrom, mix, timeline, tracks, waveforms],
+  );
 
   const halt = useCallback(() => {
     attemptRef.current += 1;
@@ -332,17 +330,6 @@ export default function PlayAlong({
     if (target) pick(target.index);
   }
 
-  function toggle(track: PlayAlongTrack) {
-    const next = new Map(mix);
-    if (next.has(track.id)) next.delete(track.id);
-    else {
-      // El original ya lleva todas las pistas dentro.
-      for (const other of tracks) if (other.kind !== track.kind) next.delete(other.id);
-      next.set(track.id, DEFAULT_VOLUME);
-    }
-    onMixChange(next);
-  }
-
   const total = timeline?.bars.length ?? 0;
   const ready = timeline !== null && layout !== null;
   const beats = timeline?.numerator ?? 4;
@@ -360,10 +347,10 @@ export default function PlayAlong({
               type="button"
               aria-pressed={mix.has(track.id)}
               className={mix.has(track.id) ? "is-on" : ""}
-              onClick={() => toggle(track)}
+              onClick={() => onMixChange(toggleTrack(mix, tracks, track))}
             >
               <i style={{ background: track.color }} />
-              {track.kind === "mix" ? "Original" : track.label}
+              {trackName(track)}
             </button>
           ))}
           {onSeparate && (
@@ -389,7 +376,12 @@ export default function PlayAlong({
           <b ref={leadHeadRef} />
         </div>
       </div>
-      {entry && bar < entry.bar && !stripActive && (
+      {state === "loading" && timeline && timeline.semitones + (score.semitones ?? 0) !== 0 && (
+        <p className="play-along-entry is-preparing" role="status">
+          Changing the recording to the key of this score. It only takes a while the first time.
+        </p>
+      )}
+      {entry && state !== "loading" && bar < entry.bar && !stripActive && (
         <p className="play-along-entry" role="status">
           <span>{entry.text}</span>
           <button type="button" onClick={() => pick(entry.bar)}>Go to bar {entry.bar + 1}</button>

@@ -1,5 +1,6 @@
 import type { LineBar } from "./engraving";
 import type { Click } from "./song-audio";
+import { soundStart, type Waveform } from "./waveforms";
 
 export interface TimelineBar {
   number: number;
@@ -98,4 +99,38 @@ export interface PlayAlongTrack {
   url: string;
   color: string;
   kind: "mix" | "stem";
+}
+
+/** Al elegir el original se quitan las pistas, y al revés: el original ya las lleva dentro. */
+export function toggleTrack(
+  mix: Map<string, number>,
+  tracks: PlayAlongTrack[],
+  track: PlayAlongTrack,
+): Map<string, number> {
+  const next = new Map(mix);
+  if (next.delete(track.id)) return next;
+  for (const other of tracks) if (other.kind !== track.kind) next.delete(other.id);
+  return next.set(track.id, 0.86);
+}
+
+export const trackName = (track: PlayAlongTrack) => (track.kind === "mix" ? "Original" : track.label);
+
+/** Si todo lo elegido calla más de dos compases, cuándo entra: sin avisar parecería que no funciona. */
+export function lateEntry(
+  timeline: Timeline | null,
+  waveforms: Map<string, Waveform> | undefined,
+  tracks: PlayAlongTrack[],
+  mix: Map<string, number>,
+  fromBar: number,
+): { bar: number; text: string } | null {
+  if (!timeline || !waveforms || mix.size === 0) return null;
+  const { bars } = timeline;
+  const seconds = soundStart(waveforms, mix.keys(), barStart(bars[fromBar]));
+  if (seconds === null || seconds <= barEnd(bars[Math.min(fromBar + 1, bars.length - 1)])) return null;
+  const only = mix.size === 1 ? tracks.find((track) => mix.has(track.id)) : undefined;
+  const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+  return {
+    bar: barAt(timeline, seconds + 0.12),
+    text: `${only ? trackName(only) : "Mix"} starts at ${time}`,
+  };
 }

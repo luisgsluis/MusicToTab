@@ -3471,7 +3471,15 @@ button:disabled {
 
 .midi-studio {
   height: 100%;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.midi-studio > .midi-backing {
+  grid-row: 2;
+}
+
+.midi-studio > .midi-workbench {
+  grid-row: 3;
 }
 
 .midi-transport-primary,
@@ -3740,6 +3748,7 @@ button:disabled {
 }
 
 .midi-visual-stage {
+  position: relative;
   display: grid;
   height: 100%;
   min-width: 0;
@@ -7124,6 +7133,57 @@ button:disabled {
   opacity: 1;
 }
 
+/* Con qué se toca, en las vistas de teclado, batería, tablatura… */
+.midi-backing {
+  display: flex;
+  min-width: 0;
+  padding: 4px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+
+.midi-backing > .play-along-tracks {
+  flex: 1 1 0;
+  margin: 0;
+}
+
+.midi-backing button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #33435a;
+  border-radius: 6px;
+  color: #cfe0f3;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.midi-backing > p {
+  display: flex;
+  margin: 0;
+  align-items: center;
+  gap: 10px;
+  color: #ffd98a;
+  font-weight: 600;
+}
+
+.midi-visual-stage > .midi-count {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  color: #fff;
+  font-size: clamp(5rem, 18vmin, 11rem);
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 24px #000;
+  transform: translate(-50%, -50%);
+}
+
 .play-along-count {
   padding: 8px 24px;
   border-bottom: 1px solid #dfe5ec;
@@ -7186,6 +7246,24 @@ button:disabled {
   background: #fff4d6;
   font-weight: 600;
   grid-area: 2 / 1;
+}
+
+.audio-key-status {
+  margin: 0;
+  padding: 8px 12px;
+  color: #ffd98a;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Si ya estaba hecho no da tiempo a leerlo: sale solo cuando tarda. */
+.is-preparing {
+  visibility: hidden;
+  animation: show-late 0s 1s forwards;
+}
+
+@keyframes show-late {
+  to { visibility: visible; }
 }
 
 .play-along-entry button {

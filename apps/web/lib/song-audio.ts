@@ -35,6 +35,11 @@ interface Options {
   /** El sistema ha cortado el audio (una llamada, otra aplicación, la pantalla bloqueada). */
   onInterrupted?: () => void;
   onError?: (error: Error) => void;
+  /**
+   * Enlace de una pista ya en otro tono. La prepara el servidor: transportar en directo suena peor
+   * y es más de lo que puede una tableta.
+   */
+  pitched?: (id: string, semitones: number) => Promise<string>;
 }
 
 const CHUNK_SECONDS = 5;
@@ -199,6 +204,7 @@ class TrackReader {
   chunkSeconds = CHUNK_SECONDS;
   duration = 0;
   private url: string;
+  private prepared = false;
   private wav: WavFormat | null = null;
   private opening: Promise<void> | null = null;
   private loading = new Map<number, Promise<AudioBuffer>>();
@@ -206,6 +212,8 @@ class TrackReader {
   constructor(
     private track: SongTrack,
     private options: Options,
+    /** Tono en el que se pide ya hecha; 0 es la pista tal cual. */
+    private semitones = 0,
   ) {
     this.url = track.url;
   }
@@ -221,6 +229,11 @@ class TrackReader {
   }
 
   private async fetch(range?: [number, number]): Promise<Response> {
+    if (this.semitones !== 0 && !this.prepared) {
+      if (!this.options.pitched) throw new Error("This recording cannot be played in another key.");
+      this.url = await this.options.pitched(this.track.id, this.semitones);
+      this.prepared = true;
+    }
     let failure: unknown = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (attempt > 0) await sleep(400 * attempt);
@@ -232,7 +245,10 @@ class TrackReader {
         });
         if (response.ok) return response;
         failure = new Error(`Could not load ${this.track.label}`);
-        const url = await this.options.freshUrl?.(this.track.id);
+        const url =
+          this.semitones !== 0
+            ? await this.options.pitched!(this.track.id, this.semitones)
+            : await this.options.freshUrl?.(this.track.id);
         if (url) this.url = url;
       } catch (caught) {
         failure = caught;
@@ -290,7 +306,7 @@ class TrackReader {
   }
 
   private key(index: number) {
-    return `${this.track.id}:${index}`;
+    return `${this.track.id}:${this.semitones}:${index}`;
   }
 
   private frames(index: number, wav: WavFormat): [number, number] {
@@ -370,17 +386,12 @@ class TrackReader {
 
 // --- reproducción ------------------------------------------------------------------------------
 
-type StretchNode = import("signalsmith-stretch").SignalsmithStretchNode;
-
 interface Output {
   context: AudioContext;
-  /** Aquí entran las pistas. */
-  bus: GainNode;
   /** Lo último antes del altavoz: a cero en cuanto se para. */
   level: GainNode;
+  /** Aquí entran las pistas. */
   analyser: AnalyserNode;
-  stretch: StretchNode | null;
-  stretchLatency: number;
 }
 
 /** Una pista sonando. Al soltarla se paran todos sus trozos, también los que aún se estén bajando. */
@@ -433,7 +444,6 @@ class Voice {
 interface Session {
   /** Segundo cero de la canción en el reloj del audio. */
   origin: number;
-  latency: number;
   from: number;
   voices: Map<string, Voice>;
   clicks: OscillatorNode[];
@@ -445,6 +455,7 @@ export class SongAudio {
   private readers = new Map<string, TrackReader>();
   private mix = new Map<string, number>();
   private semitones: number;
+  private wantedSemitones: number;
   private output: Output | null = null;
   private session: Session | null = null;
   private closed = false;
@@ -454,6 +465,7 @@ export class SongAudio {
     private options: Options = {},
   ) {
     this.semitones = options.semitones ?? 0;
+    this.wantedSemitones = this.semitones;
   }
 
   get playing() {
@@ -469,6 +481,12 @@ export class SongAudio {
     return Math.max(0, ...[...this.readers.values()].map((reader) => reader.duration));
   }
 
+  /** Segundo de la canción que se está mandando a la salida, para poner otra cosa a la vez. */
+  get clock(): number {
+    const session = this.session;
+    return session?.started ? this.output!.context.currentTime - session.origin : 0;
+  }
+
   /** Segundo de la canción que se está oyendo ahora mismo. */
   get position(): number {
     const session = this.session;
@@ -477,13 +495,21 @@ export class SongAudio {
     return context.currentTime - session.origin - (context.outputLatency || context.baseLatency || 0);
   }
 
-  private reader(id: string): TrackReader {
-    let reader = this.readers.get(id);
+  private reader(id: string, semitones = this.semitones): TrackReader {
+    const key = `${id}:${semitones}`;
+    let reader = this.readers.get(key);
     if (!reader) {
-      reader = new TrackReader(this.tracks.find((track) => track.id === id)!, this.options);
-      this.readers.set(id, reader);
+      const track = this.tracks.find((item) => item.id === id)!;
+      reader = new TrackReader(track, this.options, semitones);
+      this.readers.set(key, reader);
     }
     return reader;
+  }
+
+  /** Va pidiendo lo elegido en su tono: la primera vez el servidor tarda unos segundos por pista. */
+  prepare() {
+    if (this.semitones === 0) return;
+    for (const id of this.mix.keys()) this.reader(id).open().catch(() => undefined);
   }
 
   /** Pistas que suenan, con su volumen. Las demás callan ya, aunque aún se estén bajando. */
@@ -506,41 +532,32 @@ export class SongAudio {
   }
 
   private addVoices(session: Session) {
-    const { context, bus } = this.output!;
+    const { context, analyser } = this.output!;
     for (const [id, volume] of this.mix) {
       if (session.voices.has(id)) continue;
-      session.voices.set(id, new Voice(context, bus, this.reader(id), session.from, volume));
+      session.voices.set(id, new Voice(context, analyser, this.reader(id), session.from, volume));
     }
   }
 
+  /** Con la canción sonando, sigue en el tono que tenía hasta que el nuevo está preparado. */
   async setSemitones(semitones: number) {
+    this.wantedSemitones = semitones;
     if (semitones === this.semitones) return;
-    const rerouted = semitones === 0 || this.semitones === 0;
-    this.semitones = semitones;
-    const output = this.output;
-    if (!output || !this.session) return;
-    // Entrar o salir del transpositor cambia el retraso: se vuelve a empezar donde iba.
-    if (rerouted || !output.stretch || !this.session.started) {
-      await this.play({ from: this.session.started ? Math.max(0, this.position) : this.session.from });
-    } else {
-      await this.tune(output);
+    if (!this.session) {
+      this.semitones = semitones;
+      return;
     }
+    if (this.session.started) {
+      await Promise.all([...this.mix.keys()].map((id) => this.reader(id, semitones).open()));
+      // Pudo elegirse otro, o parar y volver a empezar ya con este.
+      if (this.closed || this.wantedSemitones !== semitones || this.semitones === semitones) return;
+    }
+    this.semitones = semitones;
+    const session = this.session;
+    if (session) await this.play({ from: session.started ? Math.max(0, this.position) : session.from });
   }
 
-  private async tune(output: Output) {
-    await output.stretch?.schedule({
-      active: true,
-      output: output.context.currentTime,
-      rate: 1,
-      semitones: this.semitones,
-      tonalityHz: 8_000,
-      formantSemitones: 0,
-      formantCompensation: true,
-      formantBaseHz: 0,
-    });
-  }
-
-  private async prepareOutput(context: AudioContext): Promise<Output> {
+  private prepareOutput(context: AudioContext): Output {
     let output = this.output;
     if (output?.context !== context) {
       this.dropOutput();
@@ -553,27 +570,9 @@ export class SongAudio {
       level.gain.value = 0;
       analyser.connect(level);
       level.connect(context.destination);
-      output = { context, bus: context.createGain(), level, analyser, stretch: null, stretchLatency: 0 };
+      output = { context, level, analyser };
       this.output = output;
       context.addEventListener("statechange", this.watchContext);
-    }
-    if (this.semitones !== 0 && !output.stretch) {
-      if (!context.audioWorklet) throw new Error("This browser cannot shift audio pitch in real time.");
-      const { default: createStretch } = await import("signalsmith-stretch");
-      const stretch = await createStretch(context, {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: "explicit",
-      });
-      await stretch.configure({ preset: "default", splitComputation: true });
-      const latency = await stretch.latency();
-      if (!output.stretch) {
-        output.stretch = stretch;
-        output.stretchLatency = latency;
-        stretch.connect(output.analyser);
-      }
     }
     return output;
   }
@@ -589,8 +588,6 @@ export class SongAudio {
     this.output = null;
     if (!output) return;
     output.context.removeEventListener("statechange", this.watchContext);
-    output.bus.disconnect();
-    output.stretch?.disconnect();
     output.analyser.disconnect();
     output.level.disconnect();
   }
@@ -601,10 +598,10 @@ export class SongAudio {
    */
   async play({ from, lead, onProgress }: PlayOptions): Promise<boolean> {
     this.stop();
+    this.semitones = this.wantedSemitones;
     const waking = wakeAudio();
     const session: Session = {
       origin: 0,
-      latency: 0,
       from,
       voices: new Map(),
       clicks: [],
@@ -635,16 +632,8 @@ export class SongAudio {
         );
         if (!current()) return false;
       }
-      const output = await this.prepareOutput(context);
-      if (!current()) return false;
-      const { bus, stretch, analyser, level } = output;
-      if (this.semitones !== 0) await this.tune(output);
-      if (!current()) return false;
-      bus.disconnect();
-      bus.connect(this.semitones !== 0 && stretch ? stretch : analyser);
-
-      session.latency = this.semitones !== 0 ? output.stretchLatency : 0;
-      session.origin = context.currentTime + 0.15 + session.latency - (lead?.start ?? from);
+      const { level } = this.prepareOutput(context);
+      session.origin = context.currentTime + 0.15 - (lead?.start ?? from);
       const startsAt = session.origin + from;
       level.gain.cancelScheduledValues(0);
       level.gain.setValueAtTime(0, context.currentTime);
@@ -689,7 +678,7 @@ export class SongAudio {
     const { reader } = voice;
     const alive = () => this.session === session && !voice.released;
     /** Segundo de la canción que habría que mandar ya al altavoz. */
-    const due = () => context.currentTime + 0.03 - session.origin + session.latency;
+    const due = () => context.currentTime + 0.03 - session.origin;
     try {
       await reader.open();
       while (alive()) {
@@ -704,7 +693,7 @@ export class SongAudio {
         if (start < buffer.duration) {
           voice.schedule(
             buffer,
-            session.origin - session.latency + reader.chunkStart(index) + start,
+            session.origin + reader.chunkStart(index) + start,
             start,
           );
         }

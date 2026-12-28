@@ -33,6 +33,8 @@ from api.deps import CurrentUser, SessionDep, SettingsDep
 from api.queue import get_arq_pool, purge_queued_stage_messages
 from api.schemas import (
     AssetResponse,
+    PitchedRequest,
+    PitchedResponse,
     ProductEventRequest,
     ProjectCreate,
     ProjectResponse,
@@ -42,6 +44,15 @@ from api.schemas import (
     WaveformResponse,
 )
 from api.storage import get_storage, sniff_audio_mime
+from api.track_audio import (
+    KEPT_PITCHES,
+    derived_keys,
+    kept_pitches,
+    pitched_key,
+    preparing,
+    shift_file,
+    waveform_key,
+)
 
 router = APIRouter(prefix="/v1", tags=["projects"])
 log = get_logger("api.projects")
@@ -651,14 +662,8 @@ async def get_asset(
     return await asset_response(asset, storage)
 
 
-# Al cambiar el cálculo, subir la versión: lo guardado con la anterior deja de usarse.
-WAVEFORM_VERSION = 1
 WAVEFORM_STEP = 0.25
 WAVEFORM_FLOOR = -90
-
-
-def _waveform_key(asset: AudioAsset) -> str:
-    return f"projects/{asset.project_id}/waveforms/{asset.id}-{WAVEFORM_VERSION}.json"
 
 
 def _waveform_levels(path: Path) -> list[int]:
@@ -673,11 +678,8 @@ def _waveform_levels(path: Path) -> list[int]:
     return levels
 
 
-@router.get("/projects/{project_id}/assets/{asset_id}/waveform", response_model=WaveformResponse)
-async def get_waveform(
-    asset_id: uuid.UUID, project: OwnedProject, session: SessionDep, storage: StorageDep
-):
-    """Cuánto suena una pista a lo largo de la canción. Se calcula una vez y queda guardado."""
+async def _song_track(session: SessionDep, project: Project, asset_id: uuid.UUID) -> AudioAsset:
+    """El original o una pista separada, lista para oírse."""
     asset = await session.get(AudioAsset, asset_id)
     if (
         asset is None
@@ -686,7 +688,57 @@ async def get_waveform(
         or asset.status != "ready"
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio track not found")
-    key = _waveform_key(asset)
+    return asset
+
+
+@router.post("/projects/{project_id}/assets/{asset_id}/pitched", response_model=PitchedResponse)
+async def prepare_pitched(
+    asset_id: uuid.UUID,
+    body: PitchedRequest,
+    project: OwnedProject,
+    session: SessionDep,
+    storage: StorageDep,
+):
+    """La pista en otro tono, para tocar encima. La batería no tiene tono: va como está."""
+    asset = await _song_track(session, project, asset_id)
+    if body.semitones == 0 or asset.stem_name == "drums":
+        return PitchedResponse(download_url=await storage.presign_get(asset.uri))
+    key = pitched_key(asset, body.semitones)
+    async with preparing(key):
+        if await storage.head(key) is None:
+            with tempfile.TemporaryDirectory(prefix="mtt-pitch-") as tmp:
+                source, target = Path(tmp) / "audio", Path(tmp) / "pitched.wav"
+                await storage.download_file(asset.uri, source)
+                try:
+                    await shift_file(source, target, body.semitones)
+                except RuntimeError as exc:
+                    log.error("asset.pitch_failed", asset_id=str(asset_id), error=str(exc))
+                    raise HTTPException(
+                        status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        "Could not change the key of the audio track",
+                    ) from exc
+                await storage.upload_file(target, key, "audio/wav")
+        # Se guardan los últimos tonos usados; los demás se vuelven a hacer si hacen falta.
+        await session.refresh(asset, with_for_update=True)
+        used = [value for value in kept_pitches(asset) if value != body.semitones]
+        dropped = used[KEPT_PITCHES - 1 :]
+        asset.meta = {
+            **(asset.meta or {}),
+            "pitched": [body.semitones, *used[: KEPT_PITCHES - 1]],
+        }
+        await session.commit()
+        for semitones in dropped:
+            await storage.delete_object(pitched_key(asset, semitones))
+    return PitchedResponse(download_url=await storage.presign_get(key))
+
+
+@router.get("/projects/{project_id}/assets/{asset_id}/waveform", response_model=WaveformResponse)
+async def get_waveform(
+    asset_id: uuid.UUID, project: OwnedProject, session: SessionDep, storage: StorageDep
+):
+    """Cuánto suena una pista a lo largo de la canción. Se calcula una vez y queda guardado."""
+    asset = await _song_track(session, project, asset_id)
+    key = waveform_key(asset)
     if await storage.head(key) is not None:
         return json.loads(await storage.get_bytes(key))
     with tempfile.TemporaryDirectory(prefix="mtt-waveform-") as tmp:
@@ -726,10 +778,11 @@ async def delete_asset(
             await storage.delete_object(asset.uri)
         except Exception as exc:  # noqa: BLE001 — el objeto puede no existir ya
             log.warning("asset.delete_object_failed", uri=asset.uri, error=str(exc))
-    try:
-        await storage.delete_object(_waveform_key(asset))
-    except Exception as exc:  # noqa: BLE001 — puede no haberse calculado nunca
-        log.warning("asset.delete_waveform_failed", asset_id=asset_id, error=str(exc))
+    for key in derived_keys(asset):
+        try:
+            await storage.delete_object(key)
+        except Exception as exc:  # noqa: BLE001 — puede no haberse calculado nunca
+            log.warning("asset.delete_derived_failed", key=key, error=str(exc))
     await session.delete(asset)
     await session.commit()
     log.info("asset.deleted", asset_id=asset_id, kind=asset.kind)

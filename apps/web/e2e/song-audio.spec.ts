@@ -40,7 +40,7 @@ async function listen(page: Page) {
         if (self.contexts[index].state !== "running") return;
         const bins = new Float32Array(probe.frequencyBinCount);
         probe.getFloatFrequencyData(bins);
-        for (let hz = 300; hz <= 1500; hz += 200) {
+        for (let hz = 300; hz <= 1600; hz += 100) {
           const bin = Math.round((hz * probe.fftSize) / probe.context.sampleRate);
           if (Math.max(...bins.slice(bin - 1, bin + 2)) > -60) found.add(hz);
         }
@@ -138,21 +138,37 @@ test("parar mientras carga: no empieza a sonar después", async ({ page }) => {
   await expect.poll(() => heard(page), { timeout: 15_000 }).toEqual(tones("vocals", "piano", "bass", "guitar", "other"));
 });
 
-test("el tono: transporta, y al parar no queda nada dentro", async ({ page }) => {
-  await openMixer(page);
+test("el tono: sigue sonando hasta tener el nuevo, y la batería no cambia", async ({ page }) => {
+  await openMixer(page, 700);
   await play(page).click();
-  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
   await page.getByRole("button", { name: "Settings" }).click();
   const pitch = page.getByRole("slider", { name: "Audio pitch shift in semitones" });
-  await pitch.fill("3");
-  await expect.poll(async () => (await heard(page)).length, { timeout: 10_000 }).toBeLessThan(6);
+  const asked: number[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/pitched")) asked.push(request.postDataJSON().semitones);
+  });
+  // Al arrastrar solo cuenta donde se suelta.
+  for (const value of ["1", "2", "3"]) await pitch.fill(value);
+  await page.waitForTimeout(900);
+  expect(await heard(page)).toEqual(tones(...STEMS));
+  const shifted = STEMS.map((name) => TONES[name] + (name === "drums" ? 0 : 100)).sort((a, b) => a - b);
+  await expect.poll(() => heard(page), { timeout: 15_000 }).toEqual(shifted);
+  expect(new Set(asked)).toEqual(new Set([3]));
   await expect(page.locator(".studio-inline-error")).toHaveCount(0);
+  await expect(page.locator(".audio-key-status")).toHaveCount(0);
+
   await pause(page).click();
   await expectSilence(page);
   await pitch.fill("0");
   await expectSilence(page);
   await play(page).click();
-  await expect.poll(() => heard(page)).toEqual(tones(...STEMS));
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones(...STEMS));
+  // Parar mientras se prepara otro tono: no arranca solo al terminar.
+  await pitch.fill("-2");
+  await page.waitForTimeout(800);
+  await pause(page).click();
+  await expectSilence(page, 4_000);
 });
 
 test("si el sistema corta el audio, se ve parado y vuelve a sonar", async ({ page }) => {
@@ -203,5 +219,63 @@ test("tocar con la partitura: solo se oye lo elegido, y al salir no queda nada",
   await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(tones("vocals"));
   await page.keyboard.press("Escape");
   await expect(reader).toBeHidden();
+  await expectSilence(page);
+});
+
+test("en las vistas de teclado y batería se elige a qué se acompaña", async ({ page }) => {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay: 0 } });
+  await page.goto(`/projects/${PROJECT_ID}?view=midi`);
+  await expect(page.getByText("Loading the notes…")).toBeHidden();
+  await page.locator(".midi-track-chip").getByRole("button", { name: "Drums", exact: true }).click();
+  await expect(page.locator(".studio-drum-kit")).toBeVisible();
+
+  const choices = page.getByRole("group", { name: "What you hear" });
+  const choose = (name: string) => choices.getByRole("button", { name, exact: true }).click();
+  const synth = choices.getByRole("button", { name: "♪ Synth notes" });
+  await expect(synth).toHaveAttribute("aria-pressed", "true");
+  await choose("Vocals");
+  await expect(synth).toHaveAttribute("aria-pressed", "false");
+  await choose("Piano");
+  await page.getByRole("button", { name: "Play MIDI" }).click();
+  // Un compás de entrada, y la música.
+  await expect(page.locator(".midi-count")).toBeVisible();
+  await expect.poll(() => heard(page)).toEqual(tones("vocals", "piano"));
+  await expect(page.locator(".midi-count")).toHaveCount(0);
+  await choose("Vocals");
+  await expect.poll(() => heard(page)).toEqual(tones("piano"));
+  await page.locator(".midi-track-chip").getByRole("button", { name: "Acoustic piano", exact: true }).click();
+  await expect(page.locator(".studio-vertical-piano")).toBeVisible();
+  await expect.poll(() => heard(page)).toEqual(tones("piano"));
+
+  // La posición es la de la grabación, también al saltar.
+  await page.getByRole("slider", { name: "MIDI position" }).fill("90");
+  await page.waitForTimeout(900);
+  await expect.poll(() => heard(page)).toEqual(tones("piano"));
+  await expect(page.locator(".midi-transport .transport-time")).toHaveText(/^1:3[01]/);
+  await choose("Original");
+  await expect.poll(() => heard(page)).toEqual(tones("original"));
+  await page.getByRole("button", { name: "Pause MIDI" }).click();
+  await expectSilence(page);
+
+  // Lo que aún no ha entrado, avisa.
+  await page.getByRole("button", { name: "Stop MIDI and return to the beginning" }).click();
+  await choose("Drums");
+  await expect(page.locator(".midi-backing")).toContainText("Drums starts at 0:20");
+  await choose("Drums");
+  await expect(synth).toHaveAttribute("aria-pressed", "true");
+});
+
+test("una partitura en otro tono: la grabación llega ya transportada, menos la batería", async ({ page }) => {
+  await listen(page);
+  await installMusicToTabMocks(page, { initialJobs: [], tones: { delay: 0 }, semitones: -2 });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  await reader.getByRole("button", { name: "▶ Play" }).click();
+  const expected = STEMS.map((name) => TONES[name] + (name === "drums" ? 0 : 100)).sort((a, b) => a - b);
+  await expect.poll(() => heard(page), { timeout: 10_000 }).toEqual(expected);
+  await reader.getByRole("button", { name: "❚❚ Pause" }).click();
   await expectSilence(page);
 });

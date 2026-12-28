@@ -215,6 +215,23 @@ export default function ProjectPage() {
     },
     [projectId],
   );
+  /** De dos en dos, que es lo que hace a la vez el servidor. */
+  const pitchQueue = useRef<Promise<unknown>[]>([Promise.resolve(), Promise.resolve()]);
+  const pitchedUrl = useCallback(
+    (id: string, semitones: number) => {
+      const lane = pitchQueue.current.shift()!;
+      const answer = lane.then(() =>
+        apiFetch<{ download_url: string }>(
+          `/v1/projects/${projectId}/assets/${id}/pitched`,
+          { method: "POST", body: JSON.stringify({ semitones }) },
+          true,
+        ),
+      );
+      pitchQueue.current.push(answer.catch(() => undefined));
+      return answer.then((body) => body.download_url);
+    },
+    [projectId],
+  );
   /** La mezcla del mezclador es la que se oye al tocar, hasta que se elija otra allí. */
   const rememberMix = useCallback((mix: Map<string, number>) => {
     const key = JSON.stringify([...mix]);
@@ -867,6 +884,7 @@ export default function ProjectPage() {
                   waveforms={waveforms}
                   duration={projectAudio?.duration_seconds}
                   freshUrl={freshAudioUrl}
+                  pitched={pitchedUrl}
                   mixExportUrl={`/v1/projects/${projectId}/exports/audio-mix/mp3`}
                   silenced={playing !== null}
                   onMixChange={rememberMix}
@@ -881,6 +899,11 @@ export default function ProjectPage() {
                   tracks={playerTracks}
                   initialVersionId={opened?.versionId}
                   silenced={playing !== null}
+                  recordings={audioMixerTracks.map(playable)}
+                  recordingDuration={projectAudio?.duration_seconds}
+                  waveforms={waveforms}
+                  freshUrl={freshAudioUrl}
+                  pitched={pitchedUrl}
                   onPlayAlong={
                     projectAudio?.download_url
                       ? (track, semitones) => setPlaying({ versionId: track.versionId, label: track.label, semitones })
@@ -958,6 +981,7 @@ export default function ProjectPage() {
           waveforms={waveforms}
           onMixChange={setPlayMix}
           freshUrl={freshAudioUrl}
+          pitched={pitchedUrl}
           onSeparate={
             latestAudioStems.size === 0
               ? () => { setPlaying(null); setRequest({ mode: "want", goal: "stems" }); }

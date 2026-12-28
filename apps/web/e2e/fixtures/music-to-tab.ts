@@ -300,7 +300,7 @@ async function fulfillJson(route: Route, value: unknown, status = 200) {
 
 export async function installMusicToTabMocks(
   page: Page,
-  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean; tones?: { delay: number } } = {},
+  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean; tones?: { delay: number }; semitones?: number } = {},
 ) {
   let uploadAttempts = 0;
   let expired = options.expiredAudio === true;
@@ -317,14 +317,19 @@ export async function installMusicToTabMocks(
   });
 
   await page.route("**/fixtures/tone/*.wav", async (route) => {
-    const name = new URL(route.request().url()).pathname.split("/").pop()!.replace(".wav", "");
+    const name = new URL(route.request().url()).pathname.split("/").pop()!.replace(".wav", "").replace("%40", "@");
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "")!;
     await new Promise((resolve) => setTimeout(resolve, options.tones?.delay ?? 0));
     await route
       .fulfill({
         status: 206,
         contentType: "audio/wav",
-        body: toneBytes(TONES[name], Number(from), Number(to)),
+        // Transportada suena 100 Hz más arriba: no coincide con ninguna otra.
+        body: toneBytes(
+          TONES[name.replace("@shifted", "")] + (name.endsWith("@shifted") ? 100 : 0),
+          Number(from),
+          Number(to),
+        ),
       })
       .catch(() => undefined);
   });
@@ -418,6 +423,19 @@ export async function installMusicToTabMocks(
       await fulfillJson(route, project);
       return;
     }
+    const shifted = assets.find((asset) => path.endsWith(`/assets/${asset.id}/pitched`));
+    if (method === "POST" && shifted) {
+      const { semitones } = request.postDataJSON() as { semitones: number };
+      const name = shifted.stem_name ?? "original";
+      await new Promise((resolve) => setTimeout(resolve, options.tones?.delay ?? 0));
+      await fulfillJson(route, {
+        download_url: AUDIO_URL.replace(
+          "silence",
+          `tone/${name}${name === "drums" || semitones === 0 ? "" : "@shifted"}`,
+        ),
+      });
+      return;
+    }
     const drawn = assets.find((asset) => path.endsWith(`/assets/${asset.id}/waveform`));
     if (method === "GET" && drawn) {
       const silent = (ENTRIES[drawn.stem_name ?? ""] ?? 0) * 4;
@@ -498,7 +516,7 @@ export async function installMusicToTabMocks(
     }
     const readingMatch = path.match(/^\/v1\/score-versions\/version-\d+\/(timeline|musicxml)$/);
     if (method === "GET" && readingMatch) {
-      if (readingMatch[1] === "timeline") await fulfillJson(route, timeline);
+      if (readingMatch[1] === "timeline") await fulfillJson(route, { ...timeline, semitones: options.semitones ?? 0 });
       else await route.fulfill({ status: 200, contentType: "application/xml", body: scoreXml() });
       return;
     }
