@@ -941,6 +941,10 @@ export default function ProjectPage() {
           duration={projectAudio.duration_seconds ?? 240}
           mix={currentMix}
           onMixChange={setPlayMix}
+          freshUrl={async (id) => {
+            const latest = await apiFetch<Asset[]>(`/v1/projects/${projectId}/assets`, {}, true);
+            return latest.find((asset) => asset.id === id)?.download_url ?? null;
+          }}
           onSeparate={
             latestAudioStems.size === 0
               ? () => { setPlaying(null); setRequest({ mode: "want", goal: "stems" }); }

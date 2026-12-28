@@ -30,6 +30,8 @@ interface Props {
   mix: Map<string, number>;
   onMixChange: (mix: Map<string, number>) => void;
   onSeparate?: () => void;
+  /** Enlace nuevo de una pista, si el que había ha caducado. */
+  freshUrl?: (trackId: string) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -42,6 +44,7 @@ export default function PlayAlong({
   mix,
   onMixChange,
   onSeparate,
+  freshUrl,
   onClose,
 }: Props) {
   const [lines, setLines] = useState<ScoreLine[]>([]);
@@ -49,6 +52,7 @@ export default function PlayAlong({
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"stopped" | "loading" | "playing">("stopped");
   const [bar, setBar] = useState(0);
+  const [progress, setProgress] = useState("");
   const [count, setCount] = useState<{ label: number; total: number; accent: boolean } | null>(null);
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const dialogRef = useModalFocusTrap<HTMLDivElement>(true, onClose);
@@ -67,6 +71,8 @@ export default function PlayAlong({
   const signature = tracks.map((track) => track.id).join("|");
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
+  const freshUrlRef = useRef(freshUrl);
+  freshUrlRef.current = freshUrl;
 
   useEffect(() => {
     let cancelled = false;
@@ -97,10 +103,16 @@ export default function PlayAlong({
       tracksRef.current,
       duration,
       timeline.semitones + (score.semitones ?? 0),
+      async (id) => (await freshUrlRef.current?.(id)) ?? null,
     );
     audioRef.current = audio;
     return () => {
+      // También si cambian las pistas a mitad (p. ej. al acabar de separarlas).
+      attemptRef.current += 1;
       window.cancelAnimationFrame(frameRef.current);
+      leadRef.current = null;
+      setCount(null);
+      setState("stopped");
       audio.close();
       audioRef.current = null;
     };
@@ -252,12 +264,15 @@ export default function PlayAlong({
     const attempt = attemptRef.current;
     audio.unlock();
     setError(null);
+    setProgress("");
     setState("loading");
     goTo(start);
     const lead = countIn(timeline, start);
     try {
       await audio.setMix(mix);
-      await audio.play(lead);
+      await audio.play(lead, (ready, total) => {
+        if (attempt === attemptRef.current) setProgress(total > 1 ? ` ${ready + 1}/${total}` : "");
+      });
       if (attempt !== attemptRef.current || !audio.playing) return;
       leadRef.current = lead;
       setState("playing");
@@ -379,7 +394,7 @@ export default function PlayAlong({
           disabled={!ready}
           onClick={() => (state === "stopped" ? void playFrom(bar) : halt())}
         >
-          {state === "stopped" ? "▶ Play" : state === "loading" ? "Loading…" : "❚❚ Pause"}
+          {state === "stopped" ? "▶ Play" : state === "loading" ? `Loading${progress}…` : "❚❚ Pause"}
         </button>
         <button type="button" disabled={!ready} onClick={() => pick(0)}>⏮ Start</button>
         <button type="button" disabled={!ready || bar === 0} aria-label="Previous bar" onClick={() => pick(bar - 1)}>‹</button>

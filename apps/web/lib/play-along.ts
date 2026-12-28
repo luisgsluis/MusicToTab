@@ -111,8 +111,11 @@ interface Voice {
 }
 
 const FADE = 0.03;
-// Descodificada, una canción de cuatro minutos ocupa unos 80 MB por pista.
-const MEMORY_BUDGET = 350 * 1024 * 1024;
+// Descodificada, una canción de cuatro minutos ocupa unos 80 MB por pista. Una tableta cierra la
+// página si se pasa; un ordenador con memoria de sobra la oye con toda la calidad.
+const MEGABYTE = 1024 * 1024;
+const memoryBudget = () =>
+  ((navigator as { deviceMemory?: number }).deviceMemory ?? 0) >= 8 ? 900 * MEGABYTE : 350 * MEGABYTE;
 
 /**
  * Reproduce las pistas desde memoria: con `<audio>` el arranque tarda lo que quiera el navegador y
@@ -123,6 +126,8 @@ export class PlayAlongAudio {
   private master: GainNode | null = null;
   private bus: GainNode | null = null;
   private latency = 0;
+  private queue: Promise<void> = Promise.resolve();
+  private closed = false;
   private buffers = new Map<string, Promise<AudioBuffer>>();
   private voices = new Map<string, Voice>();
   private clicks: OscillatorNode[] = [];
@@ -135,6 +140,8 @@ export class PlayAlongAudio {
     private tracks: PlayAlongTrack[],
     private duration: number,
     private semitones: number,
+    /** Los enlaces del audio caducan: con la página abierta mucho rato hay que pedir otro. */
+    private freshUrl?: (id: string) => Promise<string | null>,
   ) {}
 
   private async open(): Promise<AudioContext> {
@@ -188,17 +195,40 @@ export class PlayAlongAudio {
     const known = this.buffers.get(id);
     if (known) return known;
     const track = this.tracks.find((item) => item.id === id)!;
+    // El original y las pistas no suenan a la vez: no hace falta guardar los dos.
+    for (const other of this.tracks) if (other.kind !== track.kind) this.buffers.delete(other.id);
+    const together = Math.max(1, this.tracks.filter((item) => item.kind === track.kind).length);
     const native = this.context?.sampleRate ?? 44_100;
     const rate =
       [native, 32_000, 24_000].find(
-        (value) => value * this.duration * 8 * this.tracks.length <= MEMORY_BUDGET,
+        (value) => value * this.duration * 8 * together <= memoryBudget(),
       ) ?? 24_000;
+    const before = this.queue;
     const loading = (async () => {
-      const response = await fetch(track.url);
+      await before;
+      // Se cerró, o ya no hace falta, mientras esperaba su turno.
+      if (this.closed) throw new Error("Closed");
+      let response = await fetch(track.url);
+      if (!response.ok && this.freshUrl) {
+        const url = await this.freshUrl(id);
+        if (url) response = await fetch(url);
+      }
       if (!response.ok) throw new Error(`Could not load ${track.label}`);
       const data = await response.arrayBuffer();
-      return new OfflineAudioContext(2, 1, Math.min(rate, native)).decodeAudioData(data);
+      let decoder: BaseAudioContext;
+      try {
+        decoder = new OfflineAudioContext(2, 1, Math.min(rate, native));
+      } catch {
+        // Algún Safari no admite menos de 44.100 Hz.
+        decoder = new OfflineAudioContext(2, 1, native);
+      }
+      return decoder.decodeAudioData(data);
     })();
+    // De una en una: cada pista son decenas de MB antes y después de descodificarla.
+    this.queue = loading.then(
+      () => undefined,
+      () => undefined,
+    );
     this.buffers.set(id, loading);
     loading.catch(() => this.buffers.delete(id));
     return loading;
@@ -206,15 +236,16 @@ export class PlayAlongAudio {
 
   /** Pistas que suenan, con su volumen. Las que falten se cargan. */
   async setMix(mix: Map<string, number>) {
-    this.audible = new Map(mix);
+    this.audible = new Map([...mix].filter(([id]) => this.tracks.some((item) => item.id === id)));
     const context = this.context;
-    if (!context || !this.running) return;
+    // Mientras carga no hay reloj de la canción: `play` coge la mezcla que haya al terminar.
+    if (!context || !this.playing) return;
     for (const [id, voice] of this.voices) {
       voice.gain.gain.setTargetAtTime(mix.get(id) ?? 0, context.currentTime, 0.015);
     }
     const running = this.running;
     await Promise.all(
-      [...mix.keys()]
+      [...this.audible.keys()]
         .filter((id) => !this.voices.has(id))
         .map(async (id) => {
           const buffer = await this.load(id);
@@ -243,15 +274,21 @@ export class PlayAlongAudio {
   }
 
   /** Prepara todo, marca el compás de entrada y arranca la música justo al terminar. */
-  async play(lead: CountIn): Promise<void> {
+  async play(lead: CountIn, onProgress?: (ready: number, total: number) => void): Promise<void> {
     this.stop();
     const running = Date.now() + Math.random();
     this.running = running;
     const context = await (this.opening ??= this.open());
     await context.resume();
-    const loaded = await Promise.all(
-      [...this.audible.keys()].map(async (id) => [id, await this.load(id)] as const),
-    );
+    const loaded = new Map<string, AudioBuffer>();
+    for (;;) {
+      const missing = [...this.audible.keys()].filter((id) => !loaded.has(id));
+      if (missing.length === 0) break;
+      onProgress?.(loaded.size, this.audible.size);
+      const buffer = await this.load(missing[0]);
+      if (this.running !== running) return;
+      loaded.set(missing[0], buffer);
+    }
     if (this.running !== running) return;
     // Segundo cero de la canción en el reloj del audio.
     this.origin = context.currentTime + 0.2 + this.latency - lead.start;
@@ -262,7 +299,7 @@ export class PlayAlongAudio {
     master.setValueAtTime(0, context.currentTime);
     master.setValueAtTime(0, startsAt - FADE);
     master.linearRampToValueAtTime(1, startsAt);
-    for (const [id, buffer] of loaded) this.startVoice(id, buffer);
+    for (const id of this.audible.keys()) this.startVoice(id, loaded.get(id)!);
     for (const click of lead.clicks) {
       const at = this.origin + click.time;
       const tone = context.createOscillator();
@@ -303,6 +340,7 @@ export class PlayAlongAudio {
   }
 
   close() {
+    this.closed = true;
     this.stop();
     this.buffers.clear();
     const context = this.context;

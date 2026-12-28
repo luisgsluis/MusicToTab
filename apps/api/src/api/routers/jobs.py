@@ -406,11 +406,11 @@ async def replace_guitar_instance_outputs(
     return keys
 
 
-async def reject_active_generation(
+async def active_generation(
     session: SessionDep, project: Project, starting: ProcessingJob | None = None
-) -> None:
+) -> ProcessingJob | None:
     """`starting`: el paso que sale de la espera; los demás que siguen esperando no cuentan."""
-    active = await session.scalar(
+    return await session.scalar(
         select(ProcessingJob).where(
             ProcessingJob.project_id == project.id,
             *(
@@ -422,9 +422,14 @@ async def reject_active_generation(
                 ("separation", "guitar_separation", "transcription", RENOTATION)
             ),
             ProcessingJob.state.not_in(TERMINAL_STATES),
-        )
+        ).limit(1)
     )
-    if active is not None:
+
+
+async def reject_active_generation(
+    session: SessionDep, project: Project, starting: ProcessingJob | None = None
+) -> None:
+    if await active_generation(session, project, starting) is not None:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "This project already has an active generation; cancel it or wait",
@@ -1043,7 +1048,13 @@ async def resume_job(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Solo se pueden reanudar trabajos fallidos o cancelados"
         )
-    if never_started(job):
+    project = await session.get(Project, job.project_id)
+    assert project is not None
+    if never_started(job) or await active_generation(session, project, job) is not None:
+        # Con otra cosa en marcha se pone a la cola, y seguirá por la etapa en la que se quedó.
+        if "plan" not in (job.params or {}):
+            alone = {"id": str(job.id), "step": 1, "total": 1, "needs": [], "request": {}}
+            job.params = {**(job.params or {}), "plan": alone}
         job.state = JobState.PENDING
         job.detail = None
         job.error = None
@@ -1053,16 +1064,21 @@ async def resume_job(
         await session.refresh(job)
         wake_plans(request.app)
         return job_response(job)
-    project = await session.get(Project, job.project_id)
-    assert project is not None
-    await reject_active_generation(session, project, job)
+    await restart_job(session, settings, pool, job)
+    return job_response(job)
+
+
+async def restart_job(
+    session: SessionDep, settings: Settings, pool: ArqRedis, job: ProcessingJob
+) -> None:
+    """Vuelve a la primera etapa sin hacer de un trabajo que ya había empezado."""
     done = set(job.stage_results or {})
     stage = next((s for s in stages_for_job(job.kind) if s not in done), None)
     if stage is None:
         job.state = JobState.COMPLETED
         job.progress = 100
         await session.commit()
-        return job_response(job)
+        return
     worker_ready = True
     if (job.params or {}).get("execution_target") == "gpu":
         worker_ready = await quality_worker_available(
@@ -1086,7 +1102,6 @@ async def resume_job(
     await enqueue_stage(pool, job, stage)
     await request_compute_for_job(settings, job)
     log.info("job.resumed", job_id=str(job.id), stage=stage)
-    return job_response(job)
 
 
 @router.get("/jobs/{job_id}/events")

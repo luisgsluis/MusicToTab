@@ -78,3 +78,37 @@ test("toca con la partitura: un compás de entrada y dos líneas a la vista", as
   await page.keyboard.press("Escape");
   await expect(reader).toBeHidden();
 });
+
+test("la barra pasa por todos los compases, también por los silencios que se imprimen juntos", async ({ page }) => {
+  await openSong(page);
+  await page.getByRole("button", { name: /^Play along with/ }).first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  const place = () =>
+    reader.locator(".play-along-head").evaluate((head) => {
+      const [, x, y] = head.style.transform.match(/3d\(([-\d.]+)px, ([-\d.]+)px/)!;
+      return { x: Number(x), y: Number(y) };
+    });
+  let previous = await place();
+  for (let bar = 2; bar <= SCORE_BARS; bar += 1) {
+    await reader.getByRole("button", { name: "Next bar" }).click();
+    await expect(reader.getByText(`Bar ${bar} of ${SCORE_BARS}`)).toBeVisible();
+    const now = await place();
+    expect(now.y > previous.y || (now.y === previous.y && now.x > previous.x), `compás ${bar}`).toBe(true);
+    previous = now;
+  }
+});
+
+test("cambiar de pistas mientras carga, y con los enlaces caducados, suena igual", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone-reference", "Flujo funcional único");
+  await installMusicToTabMocks(page, { initialJobs: [], expiredAudio: true });
+  await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
+  await page.getByRole("button", { name: /^Play along with/ }).first().click();
+  const reader = page.getByRole("dialog", { name: /^Play along with/ });
+  await expect(reader.locator(".play-along-line svg").first()).toBeVisible({ timeout: 30_000 });
+  await reader.getByRole("button", { name: "▶ Play" }).click();
+  await reader.getByRole("button", { name: "Bass", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "❚❚ Pause" })).toBeVisible();
+  await expect(reader.getByRole("alert")).toHaveCount(0);
+  await expect(reader.getByText(`Bar 2 of ${SCORE_BARS}`)).toBeVisible();
+});

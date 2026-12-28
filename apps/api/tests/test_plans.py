@@ -1,12 +1,14 @@
 """«Ahora quiero…»: qué pasos faltan, en qué orden se hacen y qué pasa cuando algo cambia."""
 
+import random
 import uuid
 from datetime import UTC, datetime
 
 import pytest
-from api.plans import Step, _seconds, dispatch_plans
+from api.plans import PIANO_MODEL, Step, _seconds, dispatch_plans
 from httpx import AsyncClient
 from mtt_core.models import AudioAsset, ProcessingJob, Project, ScoreVersion, Track
+from mtt_orchestrator.muscriptor_client import PIANO_TRANSCRIPTION_MODEL
 from sqlalchemy import select
 from test_arrangements import _add_vocals, song  # noqa: F401 — `song` es un fixture
 from test_projects_and_jobs import _create_project, _enable_elastic_muscriptor, _upload_ready_asset
@@ -355,3 +357,205 @@ def test_estimate_counts_the_start_of_the_engine():
     pace = {("separation", ""): 1.0}
     assert _seconds(step, pace, 30.0) == 90
     assert _seconds(step, pace, 240.0) == 300
+
+
+async def test_a_piano_version_left_halfway_by_a_restart_is_written_again(env, played):
+    env = played
+    (job,) = await env.want(goal="piano", arrangement=CHORDS)
+    async with env.app.state.sessionmaker() as s:
+        row = await s.get(ProcessingJob, uuid.UUID(job["job_id"]))
+        row.state = "running"
+        row.updated_at = datetime(2020, 1, 1, tzinfo=UTC)
+        await s.commit()
+    await env.dispatch()
+    assert await env.dispatch() == [("arrangement", "completed")]
+
+
+async def test_a_different_model_or_meter_is_a_different_result(env):
+    await env.want(goal="stems")
+    await env.dispatch()
+    await env.finish(stems=STEMS)
+    special = {"source": "piano", "backend": "high_resolution_piano"}
+    await env.want(goal="notes", source="piano")
+    assert _steps(await env.plan(goal="notes", source="piano")) == [("transcription", "queued")]
+    # Lo que está en camino no es lo que se pide: se hace después, no en su lugar.
+    assert _steps(await env.plan(goal="notes", **special)) == [("transcription", "todo")]
+    assert _steps(await env.plan(goal="notes", source="piano", meter="3/4")) == [
+        ("transcription", "todo")
+    ]
+    (job,) = await env.want(goal="notes", **special)
+    assert job["plan"]["total"] == 1
+    # Y para una versión de piano se espera a las últimas notas.
+    await env.want(goal="piano", arrangement=CHORDS)
+    async with env.app.state.sessionmaker() as s:
+        last = await s.get(ProcessingJob, uuid.UUID(env.order[-1]))
+        assert job["job_id"] in last.params["plan"]["needs"]
+
+
+async def test_notes_already_made_with_another_model_are_not_the_same(env):
+    await env.want(goal="stems")
+    await env.dispatch()
+    await env.finish(stems=STEMS)
+    await env.add_notes("acoustic_piano", "piano")
+    assert PIANO_MODEL == PIANO_TRANSCRIPTION_MODEL
+    assert (await env.plan(goal="notes", source="piano"))["complete"]
+    special = await env.plan(goal="notes", source="piano", backend="high_resolution_piano")
+    assert _steps(special) == [("transcription", "todo")]
+    assert special["steps"][0]["replaces"] == ["Acoustic piano"]
+    assert _steps(await env.plan(goal="notes", source="piano", meter="3/4")) == [
+        ("transcription", "todo")
+    ]
+
+
+@pytest.mark.parametrize("seed", range(8))
+async def test_any_sequence_of_requests_ends_and_goes_one_by_one(env, seed):
+    """Pedir, cancelar, fallar, reanudar y borrar en cualquier orden: nada se queda atascado."""
+    rng = random.Random(seed)
+    goals = [
+        {"goal": "stems"},
+        {"goal": "stems", "redo": True},
+        {"goal": "stems", "split_guitars": True},
+        {"goal": "notes"},
+        {"goal": "notes", "redo": True},
+        {"goal": "notes", "source": "bass"},
+        {"goal": "notes", "source": "lead_guitar", "meter": "3/4"},
+        {"goal": "notes", "source": "piano", "backend": "high_resolution_piano"},
+        {"goal": "piano", "arrangement": CHORDS},
+        {"goal": "piano"},
+        {"goal": "meter", "meter": "3/4"},
+    ]
+    active = ("queued", "running", "waiting_for_compute")
+
+    async def everything():
+        r = await env.client.get(f"/v1/projects/{env.pid}/jobs", headers=env.headers)
+        return r.json()
+
+    async def finish_one(state):
+        jobs = [j for j in await everything() if j["state"] in active]
+        assert len(jobs) <= 1, jobs
+        if not jobs:
+            return
+        made = {"separation": STEMS, "guitar_separation": ("lead_guitar", "rhythm_guitar")}
+        ok = state == "completed"
+        await env.finish(state, stems=made.get(jobs[0]["kind"], ()) if ok else ())
+        if ok and jobs[0]["kind"] == "transcription":
+            await env.add_notes("acoustic_piano")
+
+    async def call(method, path):
+        r = await env.client.request(method, path, headers=env.headers)
+        assert r.status_code < 500, r.text
+
+    for _ in range(8):
+        move = rng.random()
+        if move < 0.35:
+            r = await env.client.post(
+                f"/v1/projects/{env.pid}/requests", headers=env.headers, json=rng.choice(goals)
+            )
+            assert r.status_code in (202, 409), r.text
+        elif move < 0.65:
+            await finish_one("completed")
+        elif move < 0.72:
+            await finish_one("failed")
+        elif (jobs := await everything()) and move < 0.92:
+            job = rng.choice(jobs)
+            action = "resume" if job["state"] in ("failed", "cancelled") else "cancel"
+            if job["state"] in active:
+                continue  # cancelar lo que está en marcha lo decide el worker
+            await call("POST", f"/v1/jobs/{job['job_id']}/{action}")
+        elif jobs:
+            job = rng.choice(jobs)
+            if job["state"] in ("failed", "cancelled", "completed"):
+                await call("DELETE", f"/v1/jobs/{job['job_id']}")
+        await dispatch_plans(env.app)
+        assert len([j for j in await everything() if j["state"] in active]) <= 1
+    for _ in range(120):
+        if not any(j["state"] in (*active, "pending") for j in await everything()):
+            break
+        await finish_one("completed")
+        await dispatch_plans(env.app)
+    left = [j for j in await everything() if j["state"] in (*active, "pending")]
+    assert left == []
+
+
+async def test_asking_twice_for_the_same_does_it_once(env):
+    await env.want(goal="piano", arrangement=CHORDS)
+    assert await env.want(goal="piano", arrangement=CHORDS) == []
+    other = await env.want(goal="piano", arrangement={**CHORDS, "level": "hard"})
+    assert [j["kind"] for j in other] == ["arrangement"]
+    assert [j["kind"] for j in await env.want(goal="meter", meter="3/4")] == ["renotation"]
+    assert await env.want(goal="meter", meter="3/4") == []
+    assert [j["kind"] for j in await env.want(goal="meter", meter="4/4")] == ["renotation"]
+    # Con otro compás de por medio, la misma versión sale distinta: se hace también.
+    assert [j["kind"] for j in await env.want(goal="piano", arrangement=CHORDS)] == ["arrangement"]
+
+
+async def test_resuming_with_something_else_running_waits_its_turn(env):
+    (first,) = await env.want(goal="notes")
+    await env.dispatch()
+    await env.finish("failed")
+    await env.want(goal="stems")
+    await env.dispatch()
+    resumed = await env.post(f"/v1/jobs/{first['job_id']}/resume")
+    assert resumed["state"] == "pending" and not resumed["cancel_requested"]
+    assert await env.dispatch() == [
+        ("transcription", "pending"),
+        ("separation", "waiting_for_compute"),
+    ]
+    await env.finish(stems=STEMS)
+    assert (await env.dispatch())[0] == ("transcription", "waiting_for_compute")
+    async with env.app.state.sessionmaker() as s:
+        job = await s.get(ProcessingJob, uuid.UUID(first["job_id"]))
+        # Otro número de intento: con el mismo, la cola lo tomaría por repetido.
+        assert job.params["dispatch_generation"] == 1
+
+
+async def test_a_step_only_waits_for_the_ones_before_it(env):
+    (notes,) = await env.want(goal="notes")
+    await env.dispatch()
+    await env.want(goal="piano")  # separar, las notas ya pedidas y escribir la versión
+    await env.finish("cancelled")
+    # Separar va antes que las notas: que se cancelen no la para.
+    assert await env.dispatch() == [
+        ("transcription", "cancelled"),
+        ("separation", "waiting_for_compute"),
+        ("arrangement", "cancelled"),
+    ]
+
+
+async def test_what_another_request_did_meanwhile_is_not_repeated(env):
+    await env.want(goal="notes", source="bass")
+    await env.dispatch()
+    await env.finish("failed")
+    await env.dispatch()
+    await env.want(goal="piano")
+    await env.post(f"/v1/jobs/{env.order[0]}/cancel", 409)
+    async with env.app.state.sessionmaker() as s:
+        waiting = await s.get(ProcessingJob, uuid.UUID(env.order[2]))
+        assert waiting.kind == "separation" and waiting.state == "pending"
+        project = await s.get(Project, waiting.project_id)
+        original = await s.scalar(
+            select(AudioAsset).where(
+                AudioAsset.project_id == project.id, AudioAsset.kind == "original"
+            )
+        )
+        for name in STEMS:
+            s.add(
+                AudioAsset(
+                    project_id=project.id,
+                    kind="stem",
+                    uri=f"{name}.wav",
+                    status="ready",
+                    stem_name=name,
+                    parent_asset_id=original.id,
+                )
+            )
+        await s.commit()
+    assert (await env.dispatch())[2] == ("separation", "completed")
+    assert (await env.dispatch())[3] == ("transcription", "waiting_for_compute")
+    await env.finish()
+    # Si se pide repetirla, sí se hace.
+    (again,) = await env.want(goal="stems", redo=True)
+    await env.dispatch()
+    await env.dispatch()
+    states = {j["job_id"]: j["state"] for j in await env.details()}
+    assert states[again["job_id"]] == "waiting_for_compute"

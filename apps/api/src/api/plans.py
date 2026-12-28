@@ -23,13 +23,15 @@ from mtt_core.jobs import (
 )
 from mtt_core.models import AudioAsset, ProcessingJob, Project, ScoreVersion, Track
 from observability import current_trace_id, get_logger
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.queue import ensure_arq_pool
 from api.routers.arrangements import write_arrangement
 from api.routers.jobs import (
     job_label,
+    never_started,
+    restart_job,
     start_guitar_separation,
     start_renotation,
     start_separation,
@@ -61,6 +63,8 @@ STEM_FAMILY = {
     "lead_guitar": ("lead_guitar",),
     "rhythm_guitar": ("rhythm_guitar",),
 }
+# Nombre con el que el worker guarda las notas del modelo de piano.
+PIANO_MODEL = "high-resolution-piano-crnn"
 QUICK_SECONDS = 5
 # Cargar los modelos cuesta lo mismo en una canción corta que en una larga.
 STARTUP_SECONDS = 60
@@ -97,10 +101,37 @@ class Song:
         return None
 
 
+def _same_coming(song: Song, kind: str, request: dict[str, Any]) -> ProcessingJob | None:
+    """El mismo paso ya pedido, si después no hay nada que vaya a cambiar las notas."""
+    for job in reversed(song.coming):
+        asked = ((job.params or {}).get("plan") or {}).get("request")
+        if job.kind == kind and asked == request:
+            return job
+        if job.kind in ("transcription", RENOTATION):
+            return None
+    return None
+
+
 def job_source(job: ProcessingJob) -> str:
     params = job.params or {}
     request = (params.get("plan") or {}).get("request") or {}
     return str(params.get("source_stem_name") or request.get("source") or "mix")
+
+
+def _job_makes(job: ProcessingJob, backend: str, meter: str) -> bool:
+    """Si una transcripción en camino da lo que se pide. En automático vale cualquier compás."""
+    params = job.params or {}
+    request = (params.get("plan") or {}).get("request") or {}
+    its_backend = params.get("transcription_backend") or request.get("backend") or "muscriptor"
+    its_meter = (params.get("notation") or {}).get("meter") or request.get("meter") or "auto"
+    return its_backend == backend and meter in ("auto", its_meter)
+
+
+def _version_is(version: ScoreVersion, backend: str, meter: str) -> bool:
+    params = version.parameters or {}
+    special = params.get("model") == PIANO_MODEL
+    its_meter = f"{params.get('numerator', 4)}/{params.get('denominator', 4)}"
+    return special == (backend == "high_resolution_piano") and meter in ("auto", its_meter)
 
 
 def _track_name(track: Track) -> str:
@@ -166,6 +197,7 @@ def _separation(song: Song, redo: bool = False) -> Step:
     done = set(BASE_STEMS) <= song.stems
     return Step(
         "separation",
+        {"redo": True} if redo else {},
         done=done and not redo and job is None,
         job=job,
         replaces=["Audio tracks"] if redo and song.stems else [],
@@ -182,11 +214,18 @@ def _transcription(song: Song, body: WantRequest, source: str, backend: str, red
         return any(part in name for part in family)
 
     job = song.on_the_way("transcription", source)
+    if job is not None and not _job_makes(job, backend, body.meter):
+        job = None
+    made = [
+        origin
+        for _, version, origin in song.notes
+        if _version_is(version, backend, body.meter)
+    ]
     if source == "mix":
-        done = any(origin in (None, "mix") for _, _, origin in song.notes)
+        done = any(origin in (None, "mix") for origin in made)
         replaced = [_track_name(track) for track, _, _ in song.notes]
     else:
-        done = any(origin == source for _, _, origin in song.notes)
+        done = source in made
         replaced = [_track_name(track) for track, _, _ in song.notes if matches(track)]
     done = done and not redo and job is None
     return Step(
@@ -219,6 +258,7 @@ async def build_steps(session: AsyncSession, project: Project, body: WantRequest
             steps.append(
                 Step(
                     "guitar_separation",
+                    {"redo": True} if body.redo else {},
                     done=split and not body.redo and not fresh and job is None,
                     job=job,
                     replaces=["Lead and rhythm guitars"] if split else [],
@@ -254,7 +294,8 @@ async def build_steps(session: AsyncSession, project: Project, body: WantRequest
             steps.append(
                 Step("transcription", {"source": job_source(pending_notes)}, job=pending_notes)
             )
-        steps.append(Step(RENOTATION, {"meter": body.meter}))
+        request = {"meter": body.meter}
+        steps.append(Step(RENOTATION, request, job=_same_coming(song, RENOTATION, request)))
         return steps
 
     # Versión para piano
@@ -281,15 +322,10 @@ async def build_steps(session: AsyncSession, project: Project, body: WantRequest
         steps.append(_transcription(song, body, "piano", body.backend, False))
     if (job := song.on_the_way(RENOTATION)) is not None:
         steps.append(Step(RENOTATION, job=job))
-    steps.append(
-        Step(
-            ARRANGEMENT,
-            {
-                "options": options.model_dump(mode="json"),
-                **({"track_id": body.track_id} if body.track_id else {}),
-            },
-        )
-    )
+    wanted: dict[str, Any] = {"options": options.model_dump(mode="json")}
+    if body.track_id:
+        wanted["track_id"] = body.track_id
+    steps.append(Step(ARRANGEMENT, wanted, job=_same_coming(song, ARRANGEMENT, wanted)))
     return steps
 
 
@@ -397,13 +433,19 @@ async def create_plan(
     session: AsyncSession, project: Project, body: WantRequest
 ) -> tuple[str | None, list[ProcessingJob]]:
     """Apunta los pasos que faltan. Lo que ya está hecho o pedido no se repite."""
+    # Dos encargos a la vez (dos pestañas, doble toque) no pueden apuntar el mismo paso.
+    await session.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     steps = [step for step in await build_steps(session, project, body) if not step.done]
     plan_id = str(uuid.uuid4())
-    needs = [str(step.job.id) for step in steps if step.job is not None]
-    todo = [step for step in steps if step.job is None]
+    needs: list[str] = []
+    total = sum(step.job is None for step in steps)
     now = datetime.now(UTC)
     created: list[ProcessingJob] = []
-    for index, step in enumerate(todo):
+    for step in steps:
+        if step.job is not None:
+            needs.append(str(step.job.id))
+            continue
+        index = len(created)
         job = ProcessingJob(
             id=uuid.uuid4(),
             project_id=project.id,
@@ -415,7 +457,7 @@ async def create_plan(
                     "id": plan_id,
                     "goal": body.goal,
                     "step": index + 1,
-                    "total": len(todo),
+                    "total": total,
                     "needs": list(needs),
                     "request": step.request,
                 }
@@ -490,9 +532,21 @@ async def _start(app: FastAPI, session: AsyncSession, project: Project, job: Pro
         return
 
     pool: Any = await ensure_arq_pool(app)
+    if not never_started(job):
+        await restart_job(session, settings, pool, job)
+        return
     song = await read_song(session, project)
     if song.original is None:
         raise _unavailable("The project does not have a ready original audio file")
+    made = {"separation": BASE_STEMS, "guitar_separation": SPLIT_STEMS}.get(job.kind)
+    if made and set(made) <= song.stems and not request.get("redo"):
+        # Lo hizo otro encargo mientras este esperaba.
+        job.state = JobState.COMPLETED
+        job.stage = None
+        job.detail = None
+        job.progress = 100
+        await session.commit()
+        return
     if job.kind == "separation":
         await start_separation(
             session,
@@ -598,7 +652,16 @@ async def dispatch_plans(app: FastAPI) -> bool:
         pending = (
             await session.scalars(
                 select(ProcessingJob)
-                .where(ProcessingJob.state == JobState.PENDING)
+                .where(
+                    or_(
+                        ProcessingJob.state == JobState.PENDING,
+                        # La API se pudo reiniciar mientras escribía una versión para piano.
+                        and_(
+                            ProcessingJob.kind == ARRANGEMENT,
+                            ProcessingJob.state == JobState.RUNNING,
+                        ),
+                    )
+                )
                 .order_by(ProcessingJob.created_at)
             )
         ).all()
@@ -616,16 +679,15 @@ async def dispatch_plans(app: FastAPI) -> bool:
         for job in others:
             if job.state in TERMINAL_STATES or job.state == JobState.PENDING:
                 continue
-            if (
-                job.kind == ARRANGEMENT
-                and now - _utc(job.updated_at) > STALE_ARRANGEMENT
-            ):
-                # La API se reinició mientras la escribía.
+            if job.kind == ARRANGEMENT and now - _utc(job.updated_at) > STALE_ARRANGEMENT:
                 job.state = JobState.PENDING
+                states[str(job.id)] = JobState.PENDING
                 continue
             busy.add(job.project_id)
         ready: list[uuid.UUID] = []
         for job in pending:
+            if job.state != JobState.PENDING:
+                continue
             plan = job.params["plan"]
             # Un trabajo borrado del historial ya había acabado.
             needs = {need: states.get(need, JobState.COMPLETED) for need in plan["needs"]}

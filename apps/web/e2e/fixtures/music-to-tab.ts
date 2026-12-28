@@ -223,6 +223,8 @@ const plans: Record<string, ReturnType<typeof plan>> = {
 };
 
 export const SCORE_BARS = 24;
+/** Seguidos y en silencio: se imprimen juntos en un solo compás. */
+const SILENT_BARS = [5, 6, 7, 8];
 
 /** Compases de un segundo: la lectura avanza deprisa. */
 const timeline = {
@@ -240,11 +242,12 @@ function scoreXml() {
   const notes = ["C", "E", "G", "E"]
     .map((step) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`)
     .join("");
+  const silence = '<note><rest measure="yes"/><duration>4</duration></note>';
   const attributes =
     "<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
   const measures = Array.from(
     { length: SCORE_BARS },
-    (_, index) => `<measure number="${index + 1}">${index === 0 ? attributes : ""}${notes}</measure>`,
+    (_, index) => `<measure number="${index + 1}">${index === 0 ? attributes : ""}${SILENT_BARS.includes(index) ? silence : notes}</measure>`,
   ).join("");
   return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`;
 }
@@ -259,9 +262,10 @@ async function fulfillJson(route: Route, value: unknown, status = 200) {
 
 export async function installMusicToTabMocks(
   page: Page,
-  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[] } = {},
+  options: { failUploadOnce?: boolean; initialJobs?: FixtureJob[]; expiredAudio?: boolean } = {},
 ) {
   let uploadAttempts = 0;
+  let expired = options.expiredAudio === true;
   let currentJobs = (options.initialJobs ?? jobs).map((job) => ({ ...job }));
   let currentTracks = tracks.map((track) => ({ ...track }));
 
@@ -272,6 +276,11 @@ export async function installMusicToTabMocks(
       "base64",
     );
     await route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
+  });
+
+  await page.route("**/fixtures/silence.wav.expired", (route) => {
+    expired = false; // el siguiente que se pida ya vale
+    return route.fulfill({ status: 403 });
   });
 
   await page.route("**/fixtures/upload/**", async (route) => {
@@ -359,7 +368,11 @@ export async function installMusicToTabMocks(
       return;
     }
     if (method === "GET" && path === `/v1/projects/${PROJECT_ID}/assets`) {
-      await fulfillJson(route, assets);
+      // Los enlaces dados al abrir la página ya no valen al ir a tocar.
+      await fulfillJson(
+        route,
+        expired ? assets.map((asset) => ({ ...asset, download_url: `${AUDIO_URL}.expired` })) : assets,
+      );
       return;
     }
     if (method === "GET" && path === `/v1/projects/${PROJECT_ID}/jobs`) {

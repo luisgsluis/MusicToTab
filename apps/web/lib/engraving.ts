@@ -8,7 +8,8 @@ interface Box {
 interface EngravedMeasure {
   PositionAndShape: Box;
   beginInstructionsWidth?: number;
-  parentSourceMeasure: { measureListIndex: number };
+  /** `multipleRestMeasures`: compases de silencio que se imprimen juntos en este. */
+  parentSourceMeasure: { measureListIndex: number; multipleRestMeasures?: number };
   staffEntries: Array<{
     relInMeasureTimestamp: { RealValue: number };
     PositionAndShape: Box;
@@ -254,8 +255,8 @@ export function splitIntoLines({ sheet, pages }: Engraving): ScoreLine[] {
         height,
         staffTop: item.top - top,
         staffBottom: item.bottom - top,
-        bars: item.system.GraphicalMeasures.map((staves) =>
-          lineBar(staves, (x) => (x - item.origin.AbsolutePosition.x) * UNIT - left),
+        bars: item.system.GraphicalMeasures.flatMap((staves) =>
+          lineBars(staves, (x) => (x - item.origin.AbsolutePosition.x) * UNIT - left),
         ),
       });
     });
@@ -263,14 +264,27 @@ export function splitIntoLines({ sheet, pages }: Engraving): ScoreLine[] {
   return lines;
 }
 
-function lineBar(
+function lineBars(
   staves: Array<EngravedMeasure | undefined>,
   toLine: (x: number) => number,
-): LineBar {
+): LineBar[] {
   const measures = staves.filter((measure): measure is EngravedMeasure => Boolean(measure));
   const box = measures[0].PositionAndShape;
   const left = toLine(box.AbsolutePosition.x);
   const right = toLine(box.AbsolutePosition.x + box.Size.width);
+  const instructions = Math.max(0, ...measures.map((m) => m.beginInstructionsWidth ?? 0)) * UNIT;
+  const { measureListIndex, multipleRestMeasures: together = 1 } = measures[0].parentSourceMeasure;
+  if (together > 1) {
+    // Un silencio de varios compases es un solo dibujo: la barra lo recorre repartido entre ellos.
+    const from = left + instructions;
+    const step = (right - from) / together;
+    return Array.from({ length: together }, (_, order) => ({
+      index: measureListIndex + order,
+      left: from + order * step,
+      right: from + (order + 1) * step,
+      marks: [{ quarter: 0, x: from + order * step }],
+    }));
+  }
   const byQuarter = new Map<number, number>();
   for (const entry of measures.flatMap((measure) => measure.staffEntries)) {
     const quarter = Math.round(entry.relInMeasureTimestamp.RealValue * 4 * 1000) / 1000;
@@ -278,11 +292,10 @@ function lineBar(
     byQuarter.set(quarter, Math.min(byQuarter.get(quarter) ?? Infinity, x));
   }
   if (!byQuarter.has(0)) {
-    const instructions = Math.max(0, ...measures.map((m) => m.beginInstructionsWidth ?? 0));
-    byQuarter.set(0, left + instructions * UNIT + UNIT);
+    byQuarter.set(0, left + instructions + UNIT);
   }
   const marks = [...byQuarter]
     .map(([quarter, x]) => ({ quarter, x }))
     .sort((a, b) => a.quarter - b.quarter);
-  return { index: measures[0].parentSourceMeasure.measureListIndex, left, right, marks };
+  return [{ index: measureListIndex, left, right, marks }];
 }
