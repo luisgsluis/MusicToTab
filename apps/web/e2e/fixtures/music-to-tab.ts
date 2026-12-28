@@ -304,7 +304,7 @@ function scoreXml() {
   return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`;
 }
 
-/** Tablatura con un tresillo sin cerrar en el segundo compás, como sale de algunas transcripciones. */
+/** Con un tresillo marcado en la tablatura del segundo compás, que descuadra el grabado. */
 function tablatureXml() {
   const tab = "<technical><string>1</string><fret>0</fret></technical>";
   const note = (staff: number, duration: number, type: string, extra = "", marks = "") =>

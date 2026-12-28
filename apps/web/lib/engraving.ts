@@ -179,7 +179,7 @@ const BRACE = 16;
 const GAP = 6;
 
 /**
- * Con algunas tablaturas, OpenSheetMusicDisplay deja un grupo sin cerrar y mete dentro las líneas
+ * Con un tresillo en la tablatura, OpenSheetMusicDisplay deja un grupo sin cerrar y mete dentro las líneas
  * siguientes: parecerían una sola, altísima. Se deshacen los grupos que contengan otro pentagrama.
  */
 function separateStaves(root: Element) {

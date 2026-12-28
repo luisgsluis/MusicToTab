@@ -152,7 +152,7 @@ test("avisa si lo elegido no se oye hasta pasados dos compases", async ({ page }
   await expect(notice).toHaveCount(0);
 });
 
-test("una tablatura con un tresillo sin cerrar se ve a su tamaño, línea a línea", async ({ page }) => {
+test("una tablatura con tresillos se ve a su tamaño, línea a línea", async ({ page }) => {
   await installMusicToTabMocks(page, { initialJobs: [], tablature: true });
   await page.goto(`/projects/${PROJECT_ID}?view=prepare`);
   await page.getByRole("button", { name: /^Play along with/ }).locator("visible=true").first().click();

@@ -414,27 +414,39 @@ def _beams(items: list[Chord | Rest], measure_ticks: int, pulse: int = TPB) -> d
 
 
 def _tuplets(items: list[Chord | Rest]) -> tuple[set[int], set[int], set[int]]:
-    """(inicios, finales, miembros de seisillo): un grupo se cierra en cuanto completa pulso."""
+    """(inicios, finales, miembros de seisillo): un grupo se cierra en cuanto completa pulso.
+
+    Los que son todo silencio no se marcan: sería un corchete sobre nada.
+    """
     starts, stops, six = set(), set(), set()
     group: list[int] = []
+
+    def close() -> None:
+        if any(isinstance(items[j], Chord) for j in group):
+            starts.add(group[0])
+            stops.add(group[-1])
+        group.clear()
+
     for i, item in enumerate(items):
         found = duration_spec(item.duration)
         if not (found and found[2]):
-            if group:
-                stops.add(group[-1])
-            group = []
+            close()
             continue
-        if not group:
-            starts.add(i)
         group.append(i)
         if (item.position + item.duration) % TPB == 0:
-            stops.add(i)
             if len(group) > 3 and all(items[j].duration <= TPB // 3 for j in group):
                 six.update(group)
-            group = []
-    if group:
-        stops.add(group[-1])
+            close()
+    close()
     return starts, stops, six
+
+
+def _write_tuplet(notations: ET.Element, idx: int, starts: set[int], stops: set[int],
+                  beamed: bool) -> None:
+    if idx in starts:
+        _sub(notations, "tuplet", type="start", bracket="no" if beamed else "yes")
+    if idx in stops:
+        _sub(notations, "tuplet", type="stop")
 
 
 def _write_attributes(
@@ -513,6 +525,10 @@ def _write_voice(
     pending = list(harmonies or [])
     beams = {} if tab else _beams(items, measure_ticks, ctx.pulse)
     tuplet_starts, tuplet_stops, sextuplets = _tuplets(items)
+    if tab:
+        # El ritmo se lee en el pentagrama de arriba. OpenSheetMusicDisplay, además, descuadra las
+        # líneas siguientes si dibuja un tresillo en la tablatura.
+        tuplet_starts, tuplet_stops = set(), set()
     for idx, item in enumerate(items):
         kind, dots, tuplet = duration_spec(item.duration) or ("16th", 0, None)
         if idx in sextuplets:
@@ -538,6 +554,9 @@ def _write_voice(
                     _sub(tm, "actual-notes", str(tuplet[0]))
                     _sub(tm, "normal-notes", str(tuplet[1]))
             _sub(note, "staff", str(staff))
+            # Un tresillo puede empezar o acabar en silencio.
+            if tuplet and not item.whole_measure and idx in tuplet_starts | tuplet_stops:
+                _write_tuplet(_sub(note, "notations"), idx, tuplet_starts, tuplet_stops, False)
             continue
 
         for n_index, token in enumerate(item.notes):
@@ -593,10 +612,7 @@ def _write_voice(
                 _sub(note, "tie", type="start")
                 _sub(notations, "tied", type="start")
             if tuplet and n_index == 0:
-                if idx in tuplet_starts:
-                    _sub(notations, "tuplet", type="start", bracket="no" if idx in beams else "yes")
-                if idx in tuplet_stops:
-                    _sub(notations, "tuplet", type="stop")
+                _write_tuplet(notations, idx, tuplet_starts, tuplet_stops, idx in beams)
             if tab and token.tablature:
                 technical = _sub(notations, "technical")
                 _sub(technical, "string", str(token.tablature["string"]))

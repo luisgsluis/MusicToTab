@@ -313,3 +313,33 @@ def test_string_variants_get_their_clef_octave_and_tab(instrument, pitch, clef, 
     assert root.findtext(".//staff-lines") == str(lines)
     assert root.findtext(".//transpose/octave-change") == "-1"
     assert root.find(".//fret") is not None
+
+
+@pytest.mark.parametrize("beats", [(1.0,), (4 / 3,), (1.0, 5 / 3), (4 / 3, 5 / 3), (5 / 3,)])
+@pytest.mark.parametrize("instrument", ["guitar", "piano"])
+def test_triplets_with_rests_are_opened_and_closed(beats, instrument):
+    """El silencio también lleva el principio o el final del tresillo."""
+    events = [
+        MusicalEvent(
+            id=f"n{i}", track_id="t", type="note", time_seconds=beat, duration_seconds=0.2,
+            measure=1, beat=beat, pitch_midi=64, notation={"duration_beats": 1 / 3},
+        )
+        for i, beat in enumerate(beats)
+    ]  # fmt: skip
+    root = ET.fromstring(
+        events_to_musicxml([PartSpec(instrument, events, include_tab=instrument == "guitar")])
+    )
+    opened: set[str] = set()
+    seen = 0
+    for note in root.iter("note"):
+        voice = note.findtext("voice")
+        for mark in note.findall("notations/tuplet"):
+            assert note.find("time-modification") is not None
+            assert instrument == "piano" or note.findtext("staff") == "1"  # nunca en la tablatura
+            if mark.get("type") == "start":
+                assert voice not in opened
+                opened.add(voice)
+                seen += 1
+            else:
+                opened.remove(voice)
+    assert seen > 0 and not opened
